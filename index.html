@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#09090d" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="format-detection" content="telephone=no" />
+<title>AuraCut — Pro Mobile Editor</title>
+<script src="vendor/tailwind.js"></script>
+<script>
+  if (window.tailwind) {
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            ink: '#09090d',
+            surface: '#111117',
+            raised: '#191922',
+            line: '#26262f',
+            aura: '#00e5ff',
+            mute: '#8b8f9a'
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'Inter', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+          }
+        }
+      }
+    };
+  }
+</script>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body class="bg-ink text-white antialiased">
+
+<!-- ─────────────────────────── icon sprite ─────────────────────────── -->
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 4.5h3.2v15H8zM12.8 4.5H16v15h-3.2z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 9h10a5 5 0 010 10H9"/><path d="M7.5 5.5L4 9l3.5 3.5"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 9H10a5 5 0 000 10h5"/><path d="M16.5 5.5L20 9l-3.5 3.5"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></symbol>
+  <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6.5" r="2.5"/><circle cx="6" cy="17.5" r="2.5"/><path d="M8.2 8.2L20 18M8.2 15.8L20 6"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M12 20a8 8 0 10-8-8"/><path d="M4 12h8l4.5-4.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12"/></symbol>
+  <symbol id="i-magic" viewBox="0 0 24 24"><path d="M5 19L15.5 8.5"/><path d="M13 4l1 2.5L16.5 7.5 14 8.6 13 11l-1-2.4L9.5 7.5 12 6.5z"/><path d="M18 13l.8 2 2 .9-2 .9-.8 2-.8-2-2-.9 2-.9z"/></symbol>
+  <symbol id="i-adjust" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2.2" fill="#09090d"/><circle cx="15" cy="12" r="2.2" fill="#09090d"/><circle cx="8" cy="17" r="2.2" fill="#09090d"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 5.5H6.5a2 2 0 00-2 2v9"/></symbol>
+  <symbol id="i-reverse" viewBox="0 0 24 24"><path d="M20 6v12"/><path d="M16 6.5L7 12l9 5.5z"/></symbol>
+  <symbol id="i-freeze" viewBox="0 0 24 24"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/><path d="M12 6.5l2.5 2M12 6.5l-2.5 2M12 17.5l2.5-2M12 17.5l-2.5-2" /></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M12 6v13"/><path d="M8.5 19h7"/></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M4 13v-2M8 16.5v-9M12 19V5M16 16.5v-9M20 13v-2"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 16.5l4.8-4.3 3.2 2.8 3-2.6 4.5 4.1"/></symbol>
+  <symbol id="i-sticker" viewBox="0 0 24 24"><path d="M4 14V7a3 3 0 013-3h10a3 3 0 013 3v7l-6 6H7a3 3 0 01-3-3z"/><path d="M20 14h-4a2 2 0 00-2 2v4"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M10 10.5a2.5 2.5 0 100 3M17 10.5a2.5 2.5 0 100 3"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3M8.5 21h7"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><circle cx="9" cy="9" r="5"/><circle cx="15" cy="15" r="5"/></symbol>
+  <symbol id="i-anim" viewBox="0 0 24 24"><path d="M3.5 17c4-11 6.5 5 10.5-2s4-3 6.5-3"/><circle cx="4" cy="18.5" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M12 2.8L21.2 12 12 21.2 2.8 12z"/></symbol>
+  <symbol id="i-snap" viewBox="0 0 24 24"><path d="M6 3v18M18 3v18"/><path d="M6 9h12M6 15h12" stroke-dasharray="2 3"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M11 8.5v5M8.5 11h5"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l5 5L19.5 7"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v8a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M8 4.5v15M16 4.5v15M3.5 9h4.5M3.5 15h4.5M16 9h4.5M16 15h4.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M9.5 6.2A9.6 9.6 0 0112 6c6 0 9.5 6 9.5 6a17 17 0 01-3 3.6M6.2 8.2A17 17 0 002.5 12S6 18 12 18a9.7 9.7 0 003.6-.7"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12"/><path d="M7.5 11.5L12 16l4.5-4.5"/><path d="M4 18.5h16"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 00.6-8 6 6 0 00-11.5 1.6A4.7 4.7 0 007 18.5z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2.2 6.4L21 11.5l-6.8 2.1L12 20l-2.2-6.4L3 11.5l6.8-1.1z"/></symbol>
+</svg>
+
+<!-- ─────────────────────────── app root ─────────────────────────── -->
+<div id="app" class="app-root">
+
+  <!-- ══════════════════════ PROJECT HUB ══════════════════════ -->
+  <section id="view-hub" class="view hub">
+    <header class="hub-head">
+      <div class="hub-brand">
+        <div class="brand-mark"><svg class="ic"><use href="#i-spark"/></svg></div>
+        <div>
+          <h1 class="hub-title">AuraCut</h1>
+          <p class="hub-sub">Pro mobile editor · <span id="hubDeviceTag">Web</span></p>
+        </div>
+      </div>
+      <button id="btnHubExportInfo" class="icon-btn" aria-label="About export">
+        <svg class="ic"><use href="#i-cloud"/></svg>
+      </button>
+    </header>
+
+    <div class="hub-scroll" id="hubScroll">
+      <div class="hub-hero">
+        <div class="hero-glow"></div>
+        <p class="hero-kicker">STUDIO READY</p>
+        <h2 class="hero-title">Cut at the speed<br/>of thought.</h2>
+        <p class="hero-copy">Multi-track timeline, 60 fps shader preview, auto captions and hardware export.</p>
+        <div class="hero-actions">
+          <button id="btnNewProject" class="btn-primary">
+            <svg class="ic"><use href="#i-plus"/></svg> New Project
+          </button>
+          <button id="btnImportProject" class="btn-ghost">
+            <svg class="ic"><use href="#i-folder"/></svg> Import media
+          </button>
+        </div>
+        <div class="hero-stats">
+          <div><b id="statProjects">0</b><span>Projects</span></div>
+          <div><b id="statMedia">0</b><span>Media</span></div>
+          <div><b>60</b><span>FPS</span></div>
+        </div>
+      </div>
+
+      <div class="hub-section-head">
+        <h3>Your projects</h3>
+        <div class="hub-filters">
+          <button class="chip is-active" data-sort="recent">Recent</button>
+          <button class="chip" data-sort="name">Name</button>
+        </div>
+      </div>
+
+      <div id="projectGrid" class="project-grid"></div>
+      <div id="hubEmpty" class="empty-state hidden">
+        <div class="empty-ico"><svg class="ic"><use href="#i-film"/></svg></div>
+        <p class="empty-title">No projects yet</p>
+        <p class="empty-copy">Create your first edit — your media stays on this device, stored in IndexedDB.</p>
+        <button class="btn-primary" id="btnNewProject2"><svg class="ic"><use href="#i-plus"/></svg> Start editing</button>
+      </div>
+      <div class="hub-foot">AuraCut · local-first · v3.0</div>
+    </div>
+
+    <button id="btnFab" class="fab" aria-label="New project">
+      <svg class="ic"><use href="#i-plus"/></svg>
+    </button>
+  </section>
+
+  <!-- ══════════════════════ EDITOR ══════════════════════ -->
+  <section id="view-editor" class="view editor hidden">
+    <header class="editor-head">
+      <button id="btnBack" class="icon-btn" aria-label="Back to projects">
+        <svg class="ic"><use href="#i-back"/></svg>
+      </button>
+      <div class="editor-title-wrap">
+        <input id="projectTitle" class="editor-title" value="Untitled" aria-label="Project name" spellcheck="false" />
+        <span id="savedBadge" class="saved-badge">Saved</span>
+      </div>
+      <div class="editor-actions">
+        <button id="btnUndo" class="icon-btn" aria-label="Undo"><svg class="ic"><use href="#i-undo"/></svg></button>
+        <button id="btnRedo" class="icon-btn" aria-label="Redo"><svg class="ic"><use href="#i-redo"/></svg></button>
+        <button id="btnExport" class="btn-export" aria-label="Export">
+          <svg class="ic"><use href="#i-export"/></svg><span>Export</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- preview stage -->
+    <div id="stageWrap" class="stage-wrap">
+      <div class="stage-bar">
+        <div class="aspect-chips" role="tablist" aria-label="Aspect ratio">
+          <button class="aspect-chip" data-aspect="9:16">9:16</button>
+          <button class="aspect-chip" data-aspect="16:9">16:9</button>
+          <button class="aspect-chip" data-aspect="1:1">1:1</button>
+          <button class="aspect-chip" data-aspect="4:5">4:5</button>
+        </div>
+        <button id="btnFullscreen" class="icon-btn sm" aria-label="Fullscreen preview"><svg class="ic"><use href="#i-expand"/></svg></button>
+      </div>
+
+      <div id="stage" class="stage" data-aspect="9:16">
+        <div class="stage-frame" id="stageFrame">
+          <canvas id="glCanvas" class="stage-canvas"></canvas>
+          <canvas id="textCanvas" class="stage-canvas overlay"></canvas>
+          <div id="safeZones" class="safe-zones hidden">
+            <div class="safe safe-title"></div>
+            <div class="safe safe-action"></div>
+            <div class="safe-center-h"></div>
+            <div class="safe-center-v"></div>
+            <div class="safe-thirds">
+              <span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+          <div id="stageEmpty" class="stage-empty">
+            <div class="stage-empty-ico"><svg class="ic"><use href="#i-film"/></svg></div>
+            <p>Add media to start</p>
+            <button id="btnStageAdd" class="btn-primary sm"><svg class="ic"><use href="#i-plus"/></svg> Import</button>
+          </div>
+          <div id="stageGizmo" class="gizmo hidden">
+            <div class="gizmo-box">
+              <i class="gizmo-dot tl"></i><i class="gizmo-dot tr"></i>
+              <i class="gizmo-dot bl"></i><i class="gizmo-dot br"></i>
+              <i class="gizmo-rot"></i>
+            </div>
+            <div id="gizmoReset" class="gizmo-reset">Reset</div>
+          </div>
+          <div id="stageBadge" class="stage-badge hidden"></div>
+        </div>
+      </div>
+
+      <div class="transport">
+        <span id="timecodeNow" class="tc">00:00.00</span>
+        <button id="btnPlay" class="play-btn" aria-label="Play">
+          <svg class="ic play-ico"><use href="#i-play"/></svg>
+          <svg class="ic pause-ico hidden"><use href="#i-pause"/></svg>
+        </button>
+        <span id="timecodeDur" class="tc dim">00:00.00</span>
+        <div class="transport-right">
+          <button id="btnKeyframe" class="icon-btn sm" aria-label="Add keyframe" title="Add keyframe"><svg class="ic"><use href="#i-key"/></svg></button>
+          <button id="btnQuickExport" class="icon-btn sm" aria-label="Export"><svg class="ic"><use href="#i-download"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- timeline -->
+    <div class="timeline-shell">
+      <div class="timeline-top">
+        <div class="timeline-tools">
+          <button id="btnAddMedia" class="tool-pill"><svg class="ic"><use href="#i-plus"/></svg> Media</button>
+          <button id="btnAddText" class="tool-pill"><svg class="ic"><use href="#i-text"/></svg> Text</button>
+          <button id="btnAddAudio" class="tool-pill"><svg class="ic"><use href="#i-audio"/></svg> Audio</button>
+          <button id="btnAutoCaption" class="tool-pill accent"><svg class="ic"><use href="#i-captions"/></svg> Captions</button>
+        </div>
+        <div class="timeline-zoom">
+          <button id="btnZoomOut" class="icon-btn xs" aria-label="Zoom out"><svg class="ic"><use href="#i-zoom-out"/></svg></button>
+          <input id="zoomRange" class="zoom-range" type="range" min="18" max="220" value="64" aria-label="Timeline zoom" />
+          <button id="btnZoomIn" class="icon-btn xs" aria-label="Zoom in"><svg class="ic"><use href="#i-zoom-in"/></svg></button>
+          <button id="btnSnap" class="icon-btn xs is-on" aria-label="Snapping" title="Magnetic snapping"><svg class="ic"><use href="#i-snap"/></svg></button>
+        </div>
+      </div>
+
+      <div id="timelineViewport" class="timeline-viewport">
+        <div id="timelineScroll" class="timeline-scroll">
+        <div id="timelineContent" class="timeline-content">
+          <div id="ruler" class="ruler"></div>
+          <div class="tracks" id="tracks">
+            <div class="track" data-track="overlay" data-locked="0">
+              <div class="track-label"><span class="track-ico"><svg class="ic"><use href="#i-sticker"/></svg></span><span class="track-name">PIP</span><button class="track-toggle" data-toggle="overlay" aria-label="Toggle overlay track"><svg class="ic"><use href="#i-eye"/></svg></button></div>
+              <div class="clips" data-clips="overlay"></div>
+            </div>
+            <div class="track track-main" data-track="main" data-locked="0">
+              <div class="track-label"><span class="track-ico"><svg class="ic"><use href="#i-film"/></svg></span><span class="track-name">Video</span><button class="track-toggle" data-toggle="main" aria-label="Toggle video track"><svg class="ic"><use href="#i-eye"/></svg></button></div>
+              <div class="clips" data-clips="main"></div>
+            </div>
+            <div class="track" data-track="text" data-locked="0">
+              <div class="track-label"><span class="track-ico"><svg class="ic"><use href="#i-text"/></svg></span><span class="track-name">Text</span><button class="track-toggle" data-toggle="text" aria-label="Toggle text track"><svg class="ic"><use href="#i-eye"/></svg></button></div>
+              <div class="clips" data-clips="text"></div>
+            </div>
+            <div class="track" data-track="audio" data-locked="0">
+              <div class="track-label"><span class="track-ico"><svg class="ic"><use href="#i-audio"/></svg></span><span class="track-name">Audio</span><button class="track-toggle" data-toggle="audio" aria-label="Toggle audio track"><svg class="ic"><use href="#i-eye"/></svg></button></div>
+              <div class="clips" data-clips="audio"></div>
+            </div>
+          </div>
+          <div class="timeline-tail"></div>
+        </div>
+        </div>
+        <div id="playhead" class="playhead" aria-hidden="true">
+          <div id="playheadTime" class="playhead-time">0.0</div>
+          <div class="playhead-line"></div>
+          <div class="playhead-cap"></div>
+        </div>
+        <div id="snapGuide" class="snap-guide hidden"></div>
+        <div id="timelineEmpty" class="timeline-empty">
+          <svg class="ic"><use href="#i-film"/></svg>
+          <span>No clips — tap <b>Media</b> to import</span>
+        </div>
+      </div>
+
+      <div class="timeline-foot">
+        <button id="btnAutoCaption2" class="foot-btn"><svg class="ic"><use href="#i-captions"/></svg> Auto captions</button>
+        <button id="btnVoiceover" class="foot-btn"><svg class="ic"><use href="#i-mic"/></svg> Voiceover</button>
+        <button id="btnMasterAudio" class="foot-btn"><svg class="ic"><use href="#i-volume"/></svg> Mixer</button>
+        <button id="btnDelete" class="foot-btn danger"><svg class="ic"><use href="#i-trash"/></svg></button>
+      </div>
+    </div>
+
+    <!-- context toolbar -->
+    <nav id="toolbar" class="toolbar" aria-label="Clip tools"></nav>
+    <div id="toolbarHint" class="toolbar-hint">Select a clip for tools</div>
+  </section>
+</div>
+
+<!-- hidden file inputs -->
+<input id="fileInput" type="file" accept="video/*,image/*,audio/*" multiple class="hidden" />
+<input id="audioInput" type="file" accept="audio/*" multiple class="hidden" />
+<input id="captionInput" type="file" accept=".json,application/json,text/plain" class="hidden" />
+
+<!-- bottom sheet -->
+<div id="sheetScrim" class="sheet-scrim hidden"></div>
+<section id="sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet-grab" id="sheetGrab"><span></span></div>
+  <header class="sheet-head">
+    <h2 id="sheetTitle">Tools</h2>
+    <button id="sheetClose" class="icon-btn sm" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button>
+  </header>
+  <div id="sheetBody" class="sheet-body"></div>
+  <footer id="sheetFooter" class="sheet-foot"></footer>
+</section>
+
+<!-- export overlay -->
+<div id="exportOverlay" class="export-overlay hidden">
+  <div class="export-card">
+    <div class="export-head">
+      <div class="export-ico"><svg class="ic"><use href="#i-export"/></svg></div>
+      <div>
+        <h3 id="exportTitle">Rendering</h3>
+        <p id="exportStatus">Preparing timeline…</p>
+      </div>
+    </div>
+    <div class="export-bar"><i id="exportBar"></i></div>
+    <div class="export-meta"><span id="exportPct">0%</span><span id="exportEngine">WebCodecs</span></div>
+    <div id="exportLog" class="export-log"></div>
+    <div class="export-actions">
+      <button id="btnExportCancel" class="btn-ghost sm">Cancel</button>
+      <button id="btnExportSave" class="btn-primary sm hidden"><svg class="ic"><use href="#i-download"/></svg> Save</button>
+      <button id="btnExportDone" class="btn-ghost sm hidden">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- voiceover recorder -->
+<div id="voOverlay" class="export-overlay hidden">
+  <div class="export-card vo-card">
+    <p class="vo-kicker">VOICEOVER</p>
+    <div id="voCount" class="vo-count">3</div>
+    <div class="vo-wave"><canvas id="voCanvas" width="600" height="120"></canvas></div>
+    <p id="voStatus" class="vo-status">Get ready…</p>
+    <div class="vo-actions">
+      <button id="btnVoCancel" class="btn-ghost sm">Cancel</button>
+      <button id="btnVoStop" class="btn-primary sm hidden">Stop &amp; add</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="dragGhost" class="drag-ghost hidden"></div>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

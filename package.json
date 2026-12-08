@@ -1,0 +1,24 @@
+{
+  "name": "auracut",
+  "version": "3.0.0",
+  "private": true,
+  "description": "AuraCut — CapCut-style mobile video editor with WebGL2 preview and native iOS export",
+  "type": "module",
+  "scripts": {
+    "serve": "node server.js",
+    "build": "node build.js",
+    "cap:sync": "npm run build && cap sync ios",
+    "cap:add:ios": "cap add ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/filesystem": "^6.0.1",
+    "@capacitor/haptics": "^6.0.1",
+    "@capacitor/share": "^6.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/ios": "^6.1.2",
+    "jsdom": "^31.0.1"
+  }
+}

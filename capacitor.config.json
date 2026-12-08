@@ -1,0 +1,23 @@
+{
+  "appId": "com.makara.auracut",
+  "appName": "AuraCut",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#09090d",
+    "limitsNavigationsToAppBoundDomains": false,
+    "preferredContentMode": "mobile",
+    "scrollEnabled": false,
+    "allowsLinkPreview": false
+  },
+  "android": {
+    "backgroundColor": "#09090d"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "backgroundColor": "#09090d",
+      "launchAutoHide": true
+    }
+  }
+}
