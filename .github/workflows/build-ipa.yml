@@ -1,4 +1,4 @@
-name: Build AuraCut IPA
+﻿name: Build AuraCut IPA
 
 on:
   push:
@@ -17,13 +17,13 @@ jobs:
         run: npm ci
       - name: Build web bundle
         run: node build.js
-      - name: Add iOS platform\r
-        run: npx cap add ios\r
-      - name: Apply native AuraCut files\r
-        run: |\r
-          cp native/ios/AuraNativeExporter.swift ios/App/App/AuraNativeExporter.swift\r
-          cp native/ios/Info.plist ios/App/App/Info.plist\r
-      - name: Sync Capacitor iOS\r
+      - name: Add iOS platform
+        run: npx cap add ios
+      - name: Apply native AuraCut files
+        run: |
+          cp native/ios/AuraNativeExporter.swift ios/App/App/AuraNativeExporter.swift
+          cp native/ios/Info.plist ios/App/App/Info.plist
+      - name: Sync Capacitor iOS
         run: npx cap sync ios
       - name: Compile Release app (unsigned)
         run: |
@@ -38,4 +38,3 @@ jobs:
         with:
           name: AuraCut
           path: AuraCut.ipa
-
