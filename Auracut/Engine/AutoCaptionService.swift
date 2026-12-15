@@ -56,7 +56,13 @@ public actor AutoCaptionService {
         request.shouldReportPartialResults = false
         request.addsPunctuation = true
 
-        let transcription: SFTranscription = try await withCheckedThrowingContinuation { continuation in
+        struct WordToken: Sendable {
+            let text: String
+            let timestamp: Double
+            let duration: Double
+        }
+
+        let words: [WordToken] = try await withCheckedThrowingContinuation { continuation in
             var didResume = false
             recognizer.recognitionTask(with: request) { result, error in
                 if let error, !didResume {
@@ -66,12 +72,15 @@ public actor AutoCaptionService {
                 }
                 if let result, result.isFinal, !didResume {
                     didResume = true
-                    continuation.resume(returning: result.bestTranscription)
+                    let mapped = result.bestTranscription.segments.map {
+                        WordToken(text: $0.substring, timestamp: $0.timestamp, duration: $0.duration)
+                    }
+                    continuation.resume(returning: mapped)
                 }
             }
         }
 
-        let segments = groupWordsIntoCaptionBlocks(transcription.segments)
+        let segments = groupWordsIntoCaptionBlocks(words.map { ($0.text, $0.timestamp, $0.duration) })
         return segments.map { segment in
             var style = TextOverlayStyle(
                 text: segment.text,
@@ -102,7 +111,7 @@ public actor AutoCaptionService {
         }
     }
 
-    private func groupWordsIntoCaptionBlocks(_ words: [SFTranscriptionSegment]) -> [CaptionSegment] {
+    private func groupWordsIntoCaptionBlocks(_ words: [(text: String, timestamp: Double, duration: Double)]) -> [CaptionSegment] {
         guard !words.isEmpty else { return [] }
         var blocks: [CaptionSegment] = []
 
@@ -123,11 +132,11 @@ public actor AutoCaptionService {
                         duration: max(0.35, blockEnd - blockStart)
                     )
                 )
-                currentWords = [word.substring]
+                currentWords = [word.text]
                 blockStart = word.timestamp
                 blockEnd = wordEnd
             } else {
-                currentWords.append(word.substring)
+                currentWords.append(word.text)
                 blockEnd = max(blockEnd, wordEnd)
             }
         }

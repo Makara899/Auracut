@@ -42,8 +42,8 @@ public final class AppState: ObservableObject {
     @Published public var statusBanner: String?
 
     // MARK: - AVPlayer & Scrubbing
-    public let player = AVPlayer()
-    private var timeObserverToken: Any?
+    public nonisolated(unsafe) let player = AVPlayer()
+    nonisolated(unsafe) private var timeObserverToken: Any?
     private var isSeeking: Bool = false
     private var pendingSeekTime: Double?
     private var autoSaveTask: Task<Void, Never>?
