@@ -2,15 +2,25 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
+private enum DockCategory {
+    case root
+    case edit
+    case audio
+    case text
+}
+
 /// Main CapCut-style NLE studio workspace combining:
-/// Top Bar + Metal Video Preview Canvas + Transport Controls + Multi-Track Timeline + Bottom Tool Dock.
+/// Top Bar + Metal Video Preview Canvas + Transport Controls + Multi-Track Timeline + 2-Level CapCut Bottom Dock.
 public struct EditorMainView: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var audioEngine = AudioEngine.shared
 
+    @State private var dockCategory: DockCategory = .root
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selectedSongVideoItem: PhotosPickerItem?
     @State private var importAsOverlay: Bool = false
     @State private var showingMediaPicker: Bool = false
+    @State private var showingSongFromPhotosPicker: Bool = false
     @State private var showingAudioImporter: Bool = false
 
     public init() {}
@@ -27,22 +37,30 @@ public struct EditorMainView: View {
                 // Video Preview Canvas (expands in fullscreen mode)
                 VideoPreviewCanvas()
                     .frame(maxWidth: .infinity)
-                    .frame(height: appState.isFullscreenPreview ? nil : 285)
-                    .frame(maxHeight: appState.isFullscreenPreview ? .infinity : 285)
+                    .frame(height: appState.isFullscreenPreview ? nil : 280)
+                    .frame(maxHeight: appState.isFullscreenPreview ? .infinity : 280)
 
                 playbackTransportBar
 
                 if !appState.isFullscreenPreview {
-                    // Multi-Track Timeline
-                    MultiTrackTimelineView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // Multi-Track Timeline with inline "+ Add Video" and "+ Add Song" buttons
+                    MultiTrackTimelineView(
+                        onAddVideo: {
+                            importAsOverlay = false
+                            showingMediaPicker = true
+                        },
+                        onAddAudio: {
+                            appState.activeSheet = .audioTools
+                        }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     // Live voiceover recording banner when active
                     if audioEngine.isRecording {
                         liveRecordingBar
                     }
 
-                    // Bottom Tool Dock
+                    // Beginner-friendly 2-Level CapCut Bottom Tool Dock
                     bottomToolDock
                 }
             }
@@ -63,7 +81,7 @@ public struct EditorMainView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            // Busy progress overlay (e.g., reversing clip, extracting audio, auto-captions)
+            // Busy progress overlay
             if appState.isBusy {
                 ZStack {
                     Color.black.opacity(0.6).ignoresSafeArea()
@@ -80,6 +98,7 @@ public struct EditorMainView: View {
                 }
             }
         }
+        // Photos/Video Picker for Main Video & Overlay
         .photosPicker(isPresented: $showingMediaPicker, selection: $selectedPhotoItem, matching: .any(of: [.videos, .images]))
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
@@ -90,6 +109,18 @@ public struct EditorMainView: View {
                 selectedPhotoItem = nil
             }
         }
+        // Photos Video Picker for Extracting Songs / Sounds directly from Camera Roll Videos
+        .photosPicker(isPresented: $showingSongFromPhotosPicker, selection: $selectedSongVideoItem, matching: .videos)
+        .onChange(of: selectedSongVideoItem) { _, newItem in
+            guard let newItem else { return }
+            Task {
+                if let url = try? await loadTransferableMediaURL(from: newItem) {
+                    await appState.importAudioFromPhotosVideo(from: url)
+                }
+                selectedSongVideoItem = nil
+            }
+        }
+        // Files Picker for MP3 / M4A / WAV Audio
         .fileImporter(
             isPresented: $showingAudioImporter,
             allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .wav]
@@ -190,13 +221,12 @@ public struct EditorMainView: View {
 
             Spacer()
 
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 Button {
-                    importAsOverlay = false
-                    showingMediaPicker = true
+                    appState.splitSelectedClipAtPlayhead()
                 } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 20))
+                    Image(systemName: "scissors")
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(AuracutTheme.accentCyan)
                 }
 
@@ -227,7 +257,6 @@ public struct EditorMainView: View {
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white)
 
-            // Live mini dB meter bars
             HStack(spacing: 2) {
                 ForEach(Array(audioEngine.liveMeterHistory.suffix(24).enumerated()), id: \.offset) { _, level in
                     Capsule()
@@ -250,60 +279,110 @@ public struct EditorMainView: View {
         .background(AuracutTheme.surfaceElevated)
     }
 
-    // MARK: - Bottom CapCut-Style Tool Dock
+    // MARK: - Beginner-Friendly 2-Level CapCut Bottom Tool Dock
 
     private var bottomToolDock: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 18) {
-                dockButton("Split", icon: "scissors") {
-                    appState.splitSelectedClipAtPlayhead()
+        HStack(spacing: 0) {
+            if dockCategory != .root {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        dockCategory = .root
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 48)
+                        .background(AuracutTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 10))
                 }
-                dockButton("Speed", icon: "gauge.with.dots.needle.67percent") {
-                    appState.activeSheet = .speed
-                }
-                dockButton("Keyframes", icon: "diamond") {
-                    appState.activeSheet = .keyframes
-                }
-                dockButton("Color", icon: "slider.horizontal.3") {
-                    appState.activeSheet = .colorGrading
-                }
-                dockButton("FX / Cutout", icon: "wand.and.stars") {
-                    appState.activeSheet = .filtersAndEffects
-                }
-                dockButton("Overlay", icon: "square.on.square") {
-                    importAsOverlay = true
-                    showingMediaPicker = true
-                }
-                dockButton("Text", icon: "textformat") {
-                    appState.addTextOverlay()
-                }
-                dockButton("Captions", icon: "captions.bubble") {
-                    Task { await appState.runAutoCaptions() }
-                }
-                dockButton("Audio", icon: "waveform") {
-                    appState.activeSheet = .audioTools
-                }
-                dockButton("Voiceover", icon: "mic.fill", tint: audioEngine.isRecording ? AuracutTheme.accentCoral : .white) {
-                    toggleVoiceoverRecording()
-                }
-                dockButton("Extract", icon: "music.note") {
-                    Task { await appState.extractAudioFromSelectedClip() }
-                }
-                dockButton("Freeze", icon: "snowflake") {
-                    Task { await appState.insertFreezeFrame() }
-                }
-                dockButton("Reverse", icon: "arrow.uturn.left.circle") {
-                    Task { await appState.toggleReverseSelectedClip() }
-                }
-                dockButton("Adjust", icon: "dial.medium") {
-                    appState.addAdjustmentLayer()
-                }
-                dockButton("Delete", icon: "trash", tint: AuracutTheme.accentCoral) {
-                    appState.deleteSelectedClip()
-                }
+                .padding(.leading, 10)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
+                    switch dockCategory {
+                    case .root:
+                        dockButton("Edit", icon: "scissors") {
+                            withAnimation(.easeInOut(duration: 0.16)) { dockCategory = .edit }
+                        }
+                        dockButton("Audio", icon: "music.note", tint: AuracutTheme.accentCyan) {
+                            withAnimation(.easeInOut(duration: 0.16)) { dockCategory = .audio }
+                        }
+                        dockButton("Text", icon: "textformat") {
+                            withAnimation(.easeInOut(duration: 0.16)) { dockCategory = .text }
+                        }
+                        dockButton("Overlay", icon: "square.on.square") {
+                            importAsOverlay = true
+                            showingMediaPicker = true
+                        }
+                        dockButton("Effects", icon: "wand.and.stars") {
+                            appState.activeSheet = .filtersAndEffects
+                        }
+                        dockButton("Ratio", icon: "aspectratio") {
+                            appState.activeSheet = .canvasAspect
+                        }
+                        dockButton("Adjust", icon: "slider.horizontal.3") {
+                            appState.addAdjustmentLayer()
+                        }
+
+                    case .edit:
+                        dockButton("Split", icon: "scissors", tint: AuracutTheme.accentCyan) {
+                            appState.splitSelectedClipAtPlayhead()
+                        }
+                        dockButton("Speed", icon: "gauge.with.dots.needle.67percent") {
+                            appState.activeSheet = .speed
+                        }
+                        dockButton("Color", icon: "slider.horizontal.3") {
+                            appState.activeSheet = .colorGrading
+                        }
+                        dockButton("Keyframes", icon: "diamond") {
+                            appState.activeSheet = .keyframes
+                        }
+                        dockButton("Duplicate", icon: "plus.square.on.square") {
+                            appState.duplicateSelectedClip()
+                        }
+                        dockButton("Reverse", icon: "arrow.uturn.left.circle") {
+                            Task { await appState.toggleReverseSelectedClip() }
+                        }
+                        dockButton("Freeze", icon: "snowflake") {
+                            Task { await appState.insertFreezeFrame() }
+                        }
+                        dockButton("Delete", icon: "trash", tint: AuracutTheme.accentCoral) {
+                            appState.deleteSelectedClip()
+                        }
+
+                    case .audio:
+                        dockButton("From Photos", icon: "photo.on.rectangle.angled", tint: AuracutTheme.accentCyan) {
+                            showingSongFromPhotosPicker = true
+                        }
+                        dockButton("Music File", icon: "folder.badge.plus") {
+                            showingAudioImporter = true
+                        }
+                        dockButton("Voiceover", icon: "mic.fill", tint: audioEngine.isRecording ? AuracutTheme.accentCoral : .white) {
+                            toggleVoiceoverRecording()
+                        }
+                        dockButton("Extract Clip", icon: "waveform.path.ecg") {
+                            Task { await appState.extractAudioFromSelectedClip() }
+                        }
+                        dockButton("FX & SFX", icon: "slider.vertical.3") {
+                            appState.activeSheet = .audioTools
+                        }
+
+                    case .text:
+                        dockButton("Add Text", icon: "plus.bubble", tint: AuracutTheme.accentCyan) {
+                            appState.addTextOverlay()
+                        }
+                        dockButton("Auto Captions", icon: "captions.bubble") {
+                            Task { await appState.runAutoCaptions() }
+                        }
+                        dockButton("Style", icon: "textformat.size") {
+                            appState.activeSheet = .textEditor
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
         }
         .background(AuracutTheme.surface)
         .overlay(Rectangle().fill(AuracutTheme.border).frame(height: 1), alignment: .top)
@@ -313,13 +392,13 @@ public struct EditorMainView: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(tint)
                 Text(title)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(AuracutTheme.textSecondary)
             }
-            .frame(minWidth: 46)
+            .frame(minWidth: 52)
         }
         .buttonStyle(.plain)
     }
@@ -379,7 +458,10 @@ public struct EditorMainView: View {
         case .filtersAndEffects:
             FiltersAndCutoutSheet()
         case .audioTools:
-            AudioToolsSheet(onImportAudio: { showingAudioImporter = true })
+            AudioToolsSheet(
+                onImportSongFromPhotos: { showingSongFromPhotosPicker = true },
+                onImportAudioFile: { showingAudioImporter = true }
+            )
         case .canvasAspect:
             CanvasAspectSheet()
         case .transitions:

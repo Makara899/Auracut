@@ -239,10 +239,15 @@ public struct FiltersAndCutoutSheet: View {
 public struct AudioToolsSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
-    let onImportAudio: () -> Void
+    let onImportSongFromPhotos: () -> Void
+    let onImportAudioFile: () -> Void
 
-    public init(onImportAudio: @escaping () -> Void) {
-        self.onImportAudio = onImportAudio
+    public init(
+        onImportSongFromPhotos: @escaping () -> Void,
+        onImportAudioFile: @escaping () -> Void
+    ) {
+        self.onImportSongFromPhotos = onImportSongFromPhotos
+        self.onImportAudioFile = onImportAudioFile
     }
 
     public var body: some View {
@@ -250,17 +255,41 @@ public struct AudioToolsSheet: View {
             ZStack {
                 AuracutTheme.background.ignoresSafeArea()
                 ScrollView {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 14) {
+                        // Primary CapCut-style action: Extract song from any video in Photos Library
                         Button {
                             dismiss()
-                            onImportAudio()
+                            onImportSongFromPhotos()
                         } label: {
-                            Label("Import Music / Audio File", systemImage: "folder.badge.plus")
+                            HStack(spacing: 10) {
+                                Image(systemName: "photo.on.rectangle.angled")
+                                    .font(.system(size: 18, weight: .bold))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Choose Song from Photos / Video")
+                                        .font(.subheadline.bold())
+                                    Text("Pick any video from your Camera Roll to extract its music")
+                                        .font(.caption2)
+                                        .opacity(0.8)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.bold())
+                            }
+                            .foregroundStyle(.black)
+                            .padding(14)
+                            .background(AuracutTheme.accentCyan, in: RoundedRectangle(cornerRadius: 14))
+                        }
+
+                        Button {
+                            dismiss()
+                            onImportAudioFile()
+                        } label: {
+                            Label("Import Audio File (MP3 / M4A / WAV)", systemImage: "folder.badge.plus")
                                 .font(.subheadline.bold())
-                                .foregroundStyle(.black)
+                                .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(AuracutTheme.accentCyan, in: RoundedRectangle(cornerRadius: 12))
+                                .background(AuracutTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
                         }
 
                         // Built-in SFX Library
@@ -307,7 +336,10 @@ public struct AudioToolsSheet: View {
                                 }
                                 Toggle("Noise Reduction / Voice Isolation", isOn: Binding(
                                     get: { clip.noiseReductionEnabled },
-                                    set: { v in appState.mutateSelectedClip { $0.noiseReductionEnabled = v } }
+                                    set: { v in
+                                        appState.mutateSelectedClip { $0.noiseReductionEnabled = v }
+                                        Task { await appState.applyAudioEffectsToSelectedClip() }
+                                    }
                                 ))
                                 .tint(AuracutTheme.accentCyan)
 
@@ -318,6 +350,7 @@ public struct AudioToolsSheet: View {
                                             ForEach(VoiceEffectPreset.allCases) { fx in
                                                 Button(fx.rawValue) {
                                                     appState.mutateSelectedClip { $0.voiceEffect = fx }
+                                                    Task { await appState.applyAudioEffectsToSelectedClip() }
                                                 }
                                                 .font(.caption.bold())
                                                 .foregroundStyle(clip.voiceEffect == fx ? .black : .white)

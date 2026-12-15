@@ -3,14 +3,21 @@ import SwiftUI
 /// Multi-track Non-Linear Timeline with:
 /// - Frame-accurate playhead scrubbing
 /// - Pinch-to-zoom time scaling with haptic ticks
-/// - All 5 track layers (Primary Video, Overlay/PIP, Audio, Text & Stickers, Adjustment Layers)
+/// - CapCut-style inline `+` Add Video/Photo and `+ Add audio / song` shortcuts
+/// - Drag-to-reposition for Audio, Text, and Adjustment clips
 public struct MultiTrackTimelineView: View {
     @EnvironmentObject private var appState: AppState
     @State private var baseZoom: CGFloat?
 
+    public let onAddVideo: () -> Void
+    public let onAddAudio: () -> Void
+
     private let leadingInset: CGFloat = 18
 
-    public init() {}
+    public init(onAddVideo: @escaping () -> Void = {}, onAddAudio: @escaping () -> Void = {}) {
+        self.onAddVideo = onAddVideo
+        self.onAddAudio = onAddAudio
+    }
 
     public var body: some View {
         GeometryReader { geo in
@@ -92,88 +99,164 @@ public struct MultiTrackTimelineView: View {
     @ViewBuilder
     private func trackRow(for track: Track, projectId: UUID, pps: CGFloat, contentWidth: CGFloat) -> some View {
         switch track.kind {
-        case .primaryVideo, .overlay:
-            VideoTrackRow(track: track, projectId: projectId, pixelsPerSecond: pps, leadingInset: leadingInset)
-                .frame(width: contentWidth, alignment: .leading)
+        case .primaryVideo:
+            ZStack(alignment: .leading) {
+                VideoTrackRow(track: track, projectId: projectId, pixelsPerSecond: pps, leadingInset: leadingInset)
+
+                // CapCut-style "+" button at the end of the main storyline
+                let endX = leadingInset + CGFloat(track.duration) * pps + (track.clips.isEmpty ? 0 : 10)
+                Button(action: onAddVideo) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 15, weight: .bold))
+                        if track.clips.isEmpty {
+                            Text("Add Video / Photo")
+                                .font(.caption.bold())
+                        }
+                    }
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, track.clips.isEmpty ? 14 : 10)
+                    .frame(height: 44)
+                    .background(AuracutTheme.accentCyan, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .offset(x: endX)
+            }
+            .frame(width: contentWidth, height: 58, alignment: .leading)
+
+        case .overlay:
+            if !track.clips.isEmpty {
+                VideoTrackRow(track: track, projectId: projectId, pixelsPerSecond: pps, leadingInset: leadingInset)
+                    .frame(width: contentWidth, alignment: .leading)
+            }
 
         case .audio:
             ZStack(alignment: .leading) {
-                ForEach(track.clips) { clip in
-                    let x = leadingInset + CGFloat(clip.timelineStartTime) * pps
-                    let w = max(32, CGFloat(clip.timelineDuration) * pps)
-                    AudioWaveformView(
-                        clip: clip,
-                        projectId: projectId,
-                        width: w,
-                        isSelected: appState.selectedClipID == clip.id
-                    )
-                    .offset(x: x)
-                    .onTapGesture {
-                        appState.selectClip(clip, in: track)
+                if track.clips.isEmpty {
+                    Button(action: onAddAudio) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "music.note.list")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("+ Add audio / song from Photos")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(AuracutTheme.accentCyan)
+                        .padding(.horizontal, 12)
+                        .frame(height: 34)
+                        .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(AuracutTheme.accentCyan.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: leadingInset)
+                } else {
+                    ForEach(track.clips) { clip in
+                        let x = leadingInset + CGFloat(clip.timelineStartTime) * pps
+                        let w = max(32, CGFloat(clip.timelineDuration) * pps)
+                        DraggableClipWrapper(
+                            initialStartTime: clip.timelineStartTime,
+                            pixelsPerSecond: pps,
+                            onMove: { newStart in
+                                appState.moveClip(id: clip.id, in: track.id, to: newStart)
+                            }
+                        ) {
+                            AudioWaveformView(
+                                clip: clip,
+                                projectId: projectId,
+                                width: w,
+                                isSelected: appState.selectedClipID == clip.id
+                            )
+                            .onTapGesture {
+                                appState.selectClip(clip, in: track)
+                            }
+                        }
+                        .offset(x: x)
                     }
                 }
             }
-            .frame(width: contentWidth, height: track.clips.isEmpty ? 28 : 44, alignment: .leading)
+            .frame(width: contentWidth, height: track.clips.isEmpty ? 38 : 44, alignment: .leading)
 
         case .text:
-            ZStack(alignment: .leading) {
-                ForEach(track.clips) { clip in
-                    let x = leadingInset + CGFloat(clip.timelineStartTime) * pps
-                    let w = max(44, CGFloat(clip.timelineDuration) * pps)
-                    let isSelected = appState.selectedClipID == clip.id
-                    HStack(spacing: 4) {
-                        Image(systemName: "textformat")
-                            .font(.system(size: 10, weight: .bold))
-                        Text(clip.textStyle?.text ?? clip.displayName)
-                            .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .frame(width: w, height: 30, alignment: .leading)
-                    .background(Color(hex: 0x5B2C6F), in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(isSelected ? AuracutTheme.accentCyan : Color.white.opacity(0.2), lineWidth: isSelected ? 2 : 1)
-                    )
-                    .offset(x: x)
-                    .onTapGesture {
-                        appState.selectClip(clip, in: track)
-                        appState.activeSheet = .textEditor
+            if !track.clips.isEmpty {
+                ZStack(alignment: .leading) {
+                    ForEach(track.clips) { clip in
+                        let x = leadingInset + CGFloat(clip.timelineStartTime) * pps
+                        let w = max(44, CGFloat(clip.timelineDuration) * pps)
+                        let isSelected = appState.selectedClipID == clip.id
+                        DraggableClipWrapper(
+                            initialStartTime: clip.timelineStartTime,
+                            pixelsPerSecond: pps,
+                            onMove: { newStart in
+                                appState.moveClip(id: clip.id, in: track.id, to: newStart)
+                            }
+                        ) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "textformat")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text(clip.textStyle?.text ?? clip.displayName)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .frame(width: w, height: 30, alignment: .leading)
+                            .background(Color(hex: 0x5B2C6F), in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(isSelected ? AuracutTheme.accentCyan : Color.white.opacity(0.2), lineWidth: isSelected ? 2 : 1)
+                            )
+                            .onTapGesture {
+                                appState.selectClip(clip, in: track)
+                                appState.activeSheet = .textEditor
+                            }
+                        }
+                        .offset(x: x)
                     }
                 }
+                .frame(width: contentWidth, height: 34, alignment: .leading)
             }
-            .frame(width: contentWidth, height: track.clips.isEmpty ? 26 : 34, alignment: .leading)
 
         case .adjustment:
-            ZStack(alignment: .leading) {
-                ForEach(track.clips) { clip in
-                    let x = leadingInset + CGFloat(clip.timelineStartTime) * pps
-                    let w = max(44, CGFloat(clip.timelineDuration) * pps)
-                    let isSelected = appState.selectedClipID == clip.id
-                    HStack(spacing: 4) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 10, weight: .bold))
-                        Text(clip.displayName)
-                            .font(.system(size: 11, weight: .semibold))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .frame(width: w, height: 28, alignment: .leading)
-                    .background(Color(hex: 0x3A3A1E), in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(isSelected ? AuracutTheme.accentCyan : Color.yellow.opacity(0.4), lineWidth: isSelected ? 2 : 1)
-                    )
-                    .offset(x: x)
-                    .onTapGesture {
-                        appState.selectClip(clip, in: track)
-                        appState.activeSheet = .colorGrading
+            if !track.clips.isEmpty {
+                ZStack(alignment: .leading) {
+                    ForEach(track.clips) { clip in
+                        let x = leadingInset + CGFloat(clip.timelineStartTime) * pps
+                        let w = max(44, CGFloat(clip.timelineDuration) * pps)
+                        let isSelected = appState.selectedClipID == clip.id
+                        DraggableClipWrapper(
+                            initialStartTime: clip.timelineStartTime,
+                            pixelsPerSecond: pps,
+                            onMove: { newStart in
+                                appState.moveClip(id: clip.id, in: track.id, to: newStart)
+                            }
+                        ) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text(clip.displayName)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .frame(width: w, height: 28, alignment: .leading)
+                            .background(Color(hex: 0x3A3A1E), in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(isSelected ? AuracutTheme.accentCyan : Color.yellow.opacity(0.4), lineWidth: isSelected ? 2 : 1)
+                            )
+                            .onTapGesture {
+                                appState.selectClip(clip, in: track)
+                                appState.activeSheet = .colorGrading
+                            }
+                        }
+                        .offset(x: x)
                     }
                 }
+                .frame(width: contentWidth, height: 32, alignment: .leading)
             }
-            .frame(width: contentWidth, height: track.clips.isEmpty ? 22 : 32, alignment: .leading)
         }
     }
 
@@ -190,5 +273,34 @@ public struct MultiTrackTimelineView: View {
             .onEnded { _ in
                 baseZoom = nil
             }
+    }
+}
+
+/// Enables smooth horizontal drag-to-reposition for overlay, audio, text, and adjustment clips.
+private struct DraggableClipWrapper<Content: View>: View {
+    let initialStartTime: Double
+    let pixelsPerSecond: CGFloat
+    let onMove: (Double) -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var dragOriginTime: Double?
+
+    var body: some View {
+        content()
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { value in
+                        if dragOriginTime == nil {
+                            dragOriginTime = initialStartTime
+                        }
+                        let deltaSec = Double(value.translation.width / max(10, pixelsPerSecond))
+                        let nextTime = max(0.0, (dragOriginTime ?? initialStartTime) + deltaSec)
+                        onMove(nextTime)
+                    }
+                    .onEnded { _ in
+                        dragOriginTime = nil
+                        HapticManager.shared.snapTick()
+                    }
+            )
     }
 }

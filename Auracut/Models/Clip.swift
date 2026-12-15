@@ -132,6 +132,7 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var fadeOutDuration: Double // seconds
     public var noiseReductionEnabled: Bool
     public var voiceEffect: VoiceEffectPreset
+    public var processedAudioRelativePath: String?
     public var beatMarkers: [Double]   // local offsets in seconds
 
     // MARK: Text / Sticker Properties
@@ -172,6 +173,7 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         fadeOutDuration: Double = 0.0,
         noiseReductionEnabled: Bool = false,
         voiceEffect: VoiceEffectPreset = .none,
+        processedAudioRelativePath: String? = nil,
         beatMarkers: [Double] = [],
         textStyle: TextOverlayStyle? = nil,
         stickerSymbol: String? = nil,
@@ -209,6 +211,7 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.fadeOutDuration = max(0.0, fadeOutDuration)
         self.noiseReductionEnabled = noiseReductionEnabled
         self.voiceEffect = voiceEffect
+        self.processedAudioRelativePath = processedAudioRelativePath
         self.beatMarkers = beatMarkers
         self.textStyle = textStyle
         self.stickerSymbol = stickerSymbol
@@ -271,8 +274,11 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         return min(max(base, 0.0), 2.0)
     }
 
-    /// Resolves the active media path (reversed asset if reversed is active and generated).
+    /// Resolves the active media path (processed audio or reversed video if active).
     public var activeMediaPath: String? {
+        if type == .audio, let processedAudioRelativePath, (voiceEffect != .none || noiseReductionEnabled) {
+            return processedAudioRelativePath
+        }
         if isReversed, let reversedMediaRelativePath {
             return reversedMediaRelativePath
         }

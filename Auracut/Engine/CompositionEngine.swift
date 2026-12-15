@@ -39,6 +39,19 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
     private let renderQueue = DispatchQueue(label: "com.auracut.compositor.render", qos: .userInteractive)
     private var renderContext: AVVideoCompositionRenderContext?
     private let renderEngine = MetalRenderEngine.shared
+    private var imageCache: [String: CIImage] = [:]
+
+    private func cachedCIImage(for clip: Clip, projectId: UUID) -> CIImage? {
+        guard let relPath = clip.activeMediaPath else { return nil }
+        if let cached = imageCache[relPath] { return cached }
+        guard let url = ProjectPersistenceManager.shared.resolveMediaURL(relativePath: relPath, projectId: projectId),
+              let loaded = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else {
+            return nil
+        }
+        if imageCache.count > 24 { imageCache.removeAll() }
+        imageCache[relPath] = loaded
+        return loaded
+    }
 
     public var sourcePixelBufferAttributes: [String: any Sendable]? {
         [
@@ -91,6 +104,19 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
                     primaryFrames.append((clip, rawCI))
                 } else {
                     overlayFrames.append((clip, rawCI))
+                }
+            }
+
+            // Also include active static photo / freeze-frame clips on primary and overlay tracks
+            for track in instruction.project.tracks where !track.isHidden && (track.kind == .primaryVideo || track.kind == .overlay) {
+                for clip in track.clips where clip.type == .image && compositionTime >= clip.timelineStartTime - 0.02 && compositionTime <= clip.timelineEndTime + 0.02 {
+                    if let imgCI = self.cachedCIImage(for: clip, projectId: instruction.project.id) {
+                        if track.kind == .primaryVideo {
+                            primaryFrames.append((clip, imgCI))
+                        } else {
+                            overlayFrames.append((clip, imgCI))
+                        }
+                    }
                 }
             }
 

@@ -420,9 +420,129 @@ public final class AppState: ObservableObject {
         }
     }
 
-    /// Splits the currently selected clip at the playhead (`currentTime`).
+    /// Extracts a song / sound directly from a video selected from the user's Photos Library
+    /// and places it onto the Audio track with automatic waveform + beat markers.
+    public func importAudioFromPhotosVideo(from videoURL: URL) async {
+        guard let project = activeProject else { return }
+        isBusy = true
+        busyMessage = "Extracting song from video..."
+        defer { isBusy = false }
+
+        do {
+            let (relPath, duration) = try await AudioEngine.shared.extractAudio(from: videoURL, projectId: project.id)
+            let audioURL = persistence.resolveMediaURL(relativePath: relPath, projectId: project.id)!
+            let wf = await WaveformGenerator.shared.waveform(for: audioURL)
+
+            let clip = Clip(
+                type: .audio,
+                displayName: "Song (\(formatShortDuration(duration)))",
+                mediaRelativePath: relPath,
+                sourceDuration: duration,
+                sourceStartTime: 0,
+                sourceTrimDuration: duration,
+                timelineStartTime: currentTime,
+                beatMarkers: wf.beatTimestamps
+            )
+
+            mutateProject { proj in
+                if let idx = proj.tracks.firstIndex(where: { $0.kind == .audio }) {
+                    proj.tracks[idx].clips.append(clip)
+                    self.selectedTrackID = proj.tracks[idx].id
+                    self.selectedClipID = clip.id
+                }
+            }
+            showBanner("Added song from Photos video (\(wf.beatTimestamps.count) beats detected).")
+            HapticManager.shared.notifySuccess()
+        } catch {
+            showBanner("Could not extract audio: \(error.localizedDescription)")
+        }
+    }
+
+    /// Renders offline voice effects (Chipmunk/Deep/Robot/Echo) and noise reduction onto the selected audio clip.
+    public func applyAudioEffectsToSelectedClip() async {
+        guard let project = activeProject,
+              let clip = selectedClip,
+              clip.type == .audio,
+              let sourceURL = persistence.resolveMediaURL(relativePath: clip.mediaRelativePath, projectId: project.id) else {
+            return
+        }
+
+        if clip.voiceEffect == .none && !clip.noiseReductionEnabled {
+            mutateSelectedClip { $0.processedAudioRelativePath = nil }
+            return
+        }
+
+        isBusy = true
+        busyMessage = "Applying audio effect..."
+        defer { isBusy = false }
+
+        do {
+            let processedRel = try await AudioEngine.shared.renderProcessedAudio(
+                sourceURL: sourceURL,
+                voiceEffect: clip.voiceEffect,
+                noiseReduction: clip.noiseReductionEnabled,
+                projectId: project.id
+            )
+            mutateSelectedClip { $0.processedAudioRelativePath = processedRel }
+            HapticManager.shared.notifySuccess()
+        } catch {
+            showBanner("Audio FX failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Duplicates the currently selected clip immediately after it.
+    public func duplicateSelectedClip() {
+        guard let clip = selectedClip else {
+            showBanner("Tap a clip first to duplicate.")
+            return
+        }
+        var copy = clip
+        copy.id = UUID()
+        copy.timelineStartTime = clip.timelineEndTime
+        mutateProject { proj in
+            for tIdx in proj.tracks.indices {
+                if let cIdx = proj.tracks[tIdx].clips.firstIndex(where: { $0.id == clip.id }) {
+                    proj.tracks[tIdx].clips.insert(copy, at: cIdx + 1)
+                    if proj.tracks[tIdx].kind == .primaryVideo {
+                        proj.tracks[tIdx].packMagnetically()
+                    }
+                    self.selectedClipID = copy.id
+                    break
+                }
+            }
+        }
+        HapticManager.shared.clipAction()
+    }
+
+    /// Moves a clip horizontally on non-magnetic tracks (Overlay, Audio, Text, Adjustment).
+    public func moveClip(id: UUID, in trackID: UUID, to newStartTime: Double) {
+        mutateProject(recordUndo: false, rebuildComposition: true) { proj in
+            guard let tIdx = proj.tracks.firstIndex(where: { $0.id == trackID }),
+                  proj.tracks[tIdx].kind != .primaryVideo,
+                  let cIdx = proj.tracks[tIdx].clips.firstIndex(where: { $0.id == id }) else { return }
+            proj.tracks[tIdx].clips[cIdx].timelineStartTime = max(0.0, newStartTime)
+        }
+    }
+
+    private func formatShortDuration(_ seconds: Double) -> String {
+        let total = Int(max(0, seconds).rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
+    /// Splits the currently selected clip (or the primary clip under the playhead) at `currentTime`.
     public func splitSelectedClipAtPlayhead() {
-        guard let clip = selectedClip else { return }
+        if selectedClip == nil, let project = activeProject {
+            // Auto-select the primary clip under the playhead so Split always works effortlessly
+            let primary = project.tracks[project.primaryTrackIndex]
+            if let hit = primary.clips.first(where: { currentTime >= $0.timelineStartTime && currentTime <= $0.timelineEndTime }) {
+                selectedTrackID = primary.id
+                selectedClipID = hit.id
+            }
+        }
+        guard let clip = selectedClip else {
+            showBanner("Add or select a clip to split.")
+            return
+        }
         let localTimelineOffset = currentTime - clip.timelineStartTime
         guard localTimelineOffset > 0.1, localTimelineOffset < clip.timelineDuration - 0.1 else {
             showBanner("Move playhead inside the clip to split.")
