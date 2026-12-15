@@ -193,7 +193,7 @@ public final class AudioEngine: NSObject, ObservableObject {
 
         try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
         try engine.start()
-        player.scheduleFile(inputFile, at: nil)
+        player.scheduleFile(inputFile, at: nil, completionHandler: nil)
         player.play()
 
         let mediaDir = ProjectPersistenceManager.shared.mediaDirectory(for: projectId)
