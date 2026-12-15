@@ -44,6 +44,26 @@ public final class VisionCutoutService: @unchecked Sendable {
         }
     }
 
+    /// Synchronous primary face center detector (returns normalized Auracut coordinates -1...1)
+    /// for real-time face-tracked stickers inside the compositor.
+    public func detectPrimaryFaceSync(in image: CIImage) -> CGPoint? {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let request = VNDetectFaceRectanglesRequest()
+        let handler = VNImageRequestHandler(ciImage: image, options: [:])
+        do {
+            try handler.perform([request])
+            guard let face = request.results?.first else { return nil }
+            let box = face.boundingBox
+            let cx = (box.midX - 0.5) * 2.0
+            let cy = ((1.0 - box.midY) - 0.5) * 2.0
+            return CGPoint(x: cx, y: cy)
+        } catch {
+            return nil
+        }
+    }
+
     /// Detects face landmarks in a `CIImage` to drive face-tracked stickers or overlays.
     public func detectFaces(in image: CIImage) async -> [FaceTrackingObservation] {
         await Task.detached(priority: .userInitiated) {

@@ -65,6 +65,15 @@ public struct ColorGradingView: View {
                     }
                     .foregroundStyle(AuracutTheme.accentCoral)
                 }
+                ToolbarItem(placement: .principal) {
+                    Button {
+                        appState.toggleBeforeAfterCompare()
+                    } label: {
+                        Label(appState.isComparingOriginal ? "Original" : "Compare", systemImage: appState.isComparingOriginal ? "eye.slash" : "eye")
+                            .font(.caption.bold())
+                            .foregroundStyle(appState.isComparingOriginal ? AuracutTheme.beatYellow : AuracutTheme.accentCyan)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }

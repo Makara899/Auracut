@@ -6,6 +6,7 @@ public struct TextEditorSheet: View {
 
     private let availableFonts = [
         "AvenirNext-Heavy",
+        "KhmerSangamMN",
         "AvenirNext-Bold",
         "HelveticaNeue-CondensedBlack",
         "Futura-Bold",
@@ -96,6 +97,11 @@ public struct TextEditorSheet: View {
                                 ColorPicker("Text Color", selection: Binding(
                                     get: { Color(codable: style.textColor) },
                                     set: { c in appState.mutateSelectedClip(recordUndo: false) { $0.textStyle?.textColor = c.codableColor } }
+                                ))
+
+                                ColorPicker("Karaoke Highlight Color", selection: Binding(
+                                    get: { Color(codable: style.highlightColor) },
+                                    set: { c in appState.mutateSelectedClip(recordUndo: false) { $0.textStyle?.highlightColor = c.codableColor } }
                                 ))
 
                                 Toggle("Drop Shadow", isOn: Binding(

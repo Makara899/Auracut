@@ -130,6 +130,49 @@ public actor ProjectPersistenceManager {
         }
     }
 
+    /// Renames a saved project on disk.
+    public func renameProject(projectId: UUID, newName: String) throws {
+        var project = try load(projectId: projectId)
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        project.name = trimmed
+        try save(project)
+    }
+
+    /// Duplicates a saved project and its media directory into a brand-new UUID.
+    public func duplicateProject(projectId: UUID) throws -> Project {
+        var copy = try load(projectId: projectId)
+        let sourceDir = projectDirectory(for: projectId)
+        copy.id = UUID()
+        copy.name = "\(copy.name) Copy"
+        copy.createdAt = Date()
+        copy.updatedAt = Date()
+
+        let destDir = projectDirectory(for: copy.id)
+        try fileManager.copyItem(at: sourceDir, to: destDir)
+        try save(copy)
+        return copy
+    }
+
+    /// Removes orphaned media files (deleted clips, old reversed/FX renders) to keep iPhone storage clean.
+    public func cleanupUnusedMedia(for project: Project) {
+        let mediaDir = mediaDirectory(for: project.id)
+        guard let files = try? fileManager.contentsOfDirectory(atPath: mediaDir.path) else { return }
+
+        var referenced = Set<String>()
+        for track in project.tracks {
+            for clip in track.clips {
+                if let p = clip.mediaRelativePath { referenced.insert(p) }
+                if let r = clip.reversedMediaRelativePath { referenced.insert(r) }
+                if let fx = clip.processedAudioRelativePath { referenced.insert(fx) }
+            }
+        }
+
+        for file in files where !referenced.contains(file) {
+            try? fileManager.removeItem(at: mediaDir.appendingPathComponent(file))
+        }
+    }
+
     private func directorySizeBytes(at url: URL) -> Int64 {
         guard let enumerator = fileManager.enumerator(
             at: url,

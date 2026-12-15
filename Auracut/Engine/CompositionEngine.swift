@@ -16,19 +16,22 @@ public final class AuracutCompositionInstruction: NSObject, AVVideoCompositionIn
     public let project: Project
     public let trackIDToClip: [CMPersistentTrackID: Clip]
     public let renderSize: CGSize
+    public let bypassEffects: Bool
 
     public init(
         timeRange: CMTimeRange,
         requiredSourceTrackIDs: [CMPersistentTrackID],
         project: Project,
         trackIDToClip: [CMPersistentTrackID: Clip],
-        renderSize: CGSize
+        renderSize: CGSize,
+        bypassEffects: Bool = false
     ) {
         self.timeRange = timeRange
         self.requiredSourceTrackIDs = requiredSourceTrackIDs.map { NSNumber(value: $0) }
         self.project = project
         self.trackIDToClip = trackIDToClip
         self.renderSize = renderSize
+        self.bypassEffects = bypassEffects
         super.init()
     }
 }
@@ -129,13 +132,14 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
 
             // 2. Primary video storyline (with Metal transition if two clips overlap)
             primaryFrames.sort { $0.0.timelineStartTime < $1.0.timelineStartTime }
+            let bypass = instruction.bypassEffects
             if primaryFrames.count >= 2 {
                 let (clipA, imgA) = primaryFrames[0]
                 let (clipB, imgB) = primaryFrames[1]
-                let processedA = self.renderEngine.processClipImage(imgA, clip: clipA, timelineTime: compositionTime, renderSize: renderSize)
-                let processedB = self.renderEngine.processClipImage(imgB, clip: clipB, timelineTime: compositionTime, renderSize: renderSize)
+                let processedA = self.renderEngine.processClipImage(imgA, clip: clipA, timelineTime: compositionTime, renderSize: renderSize, bypassEffects: bypass)
+                let processedB = self.renderEngine.processClipImage(imgB, clip: clipB, timelineTime: compositionTime, renderSize: renderSize, bypassEffects: bypass)
 
-                if let transition = clipA.transitionOut, transition.type != .none {
+                if !bypass, let transition = clipA.transitionOut, transition.type != .none {
                     let overlapStart = clipB.timelineStartTime
                     let overlapEnd = clipA.timelineEndTime
                     let span = max(0.05, overlapEnd - overlapStart)
@@ -154,7 +158,7 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
                 }
             } else if let (clip, img) = primaryFrames.first {
                 var personMask: CIImage?
-                if clip.aiBackgroundRemoval {
+                if !bypass && clip.aiBackgroundRemoval {
                     personMask = VisionCutoutService.shared.segmentPersonSync(from: img)
                 }
                 let processed = self.renderEngine.processClipImage(
@@ -162,7 +166,8 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
                     clip: clip,
                     timelineTime: compositionTime,
                     renderSize: renderSize,
-                    personMask: personMask
+                    personMask: personMask,
+                    bypassEffects: bypass
                 )
                 canvas = self.renderEngine.composite(foreground: processed, over: canvas, blendMode: clip.blendMode)
             }
@@ -170,7 +175,7 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
             // 3. Overlay / PIP tracks
             for (clip, img) in overlayFrames {
                 var personMask: CIImage?
-                if clip.aiBackgroundRemoval {
+                if !bypass && clip.aiBackgroundRemoval {
                     personMask = VisionCutoutService.shared.segmentPersonSync(from: img)
                 }
                 let processed = self.renderEngine.processClipImage(
@@ -178,22 +183,40 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
                     clip: clip,
                     timelineTime: compositionTime,
                     renderSize: renderSize,
-                    personMask: personMask
+                    personMask: personMask,
+                    bypassEffects: bypass
                 )
                 canvas = self.renderEngine.composite(foreground: processed, over: canvas, blendMode: clip.blendMode)
             }
 
             // 4. Global Adjustment Layers
-            for track in instruction.project.tracks where track.kind == .adjustment && !track.isHidden {
-                for clip in track.clips where compositionTime >= clip.timelineStartTime && compositionTime <= clip.timelineEndTime {
-                    canvas = self.renderEngine.applyAdjustmentLayer(to: canvas, clip: clip, timelineTime: compositionTime)
+            if !bypass {
+                for track in instruction.project.tracks where track.kind == .adjustment && !track.isHidden {
+                    for clip in track.clips where compositionTime >= clip.timelineStartTime && compositionTime <= clip.timelineEndTime {
+                        canvas = self.renderEngine.applyAdjustmentLayer(to: canvas, clip: clip, timelineTime: compositionTime)
+                    }
                 }
             }
 
-            // 5. Text & Caption Overlays
+            // 5. Text, Karaoke Captions & Face-Tracked Stickers
+            var cachedFacePoint: CGPoint?
+            var didDetectFace = false
             for track in instruction.project.tracks where track.kind == .text && !track.isHidden {
                 for clip in track.clips where compositionTime >= clip.timelineStartTime && compositionTime <= clip.timelineEndTime {
-                    if let textCI = self.renderEngine.renderTextClip(clip, timelineTime: compositionTime, renderSize: renderSize) {
+                    if clip.type == .sticker {
+                        if clip.faceTracked && !didDetectFace, let primaryImg = primaryFrames.first?.1 {
+                            cachedFacePoint = VisionCutoutService.shared.detectPrimaryFaceSync(in: primaryImg)
+                            didDetectFace = true
+                        }
+                        if let stickerCI = self.renderEngine.renderStickerClip(
+                            clip,
+                            timelineTime: compositionTime,
+                            renderSize: renderSize,
+                            trackedFaceCenter: cachedFacePoint
+                        ) {
+                            canvas = self.renderEngine.composite(foreground: stickerCI, over: canvas, blendMode: .normal)
+                        }
+                    } else if let textCI = self.renderEngine.renderTextClip(clip, timelineTime: compositionTime, renderSize: renderSize) {
                         canvas = self.renderEngine.composite(foreground: textCI, over: canvas, blendMode: .normal)
                     }
                 }
@@ -230,7 +253,8 @@ public actor CompositionEngine {
     public func buildComposition(
         for project: Project,
         baseHeight: Int = 1080,
-        frameRate: Int? = nil
+        frameRate: Int? = nil,
+        bypassEffects: Bool = false
     ) async throws -> BuiltComposition {
         let composition = AVMutableComposition()
         let fps = frameRate ?? project.frameRate
@@ -238,6 +262,13 @@ public actor CompositionEngine {
 
         var trackIDToClip: [CMPersistentTrackID: Clip] = [:]
         var audioInputParams: [AVMutableAudioMixInputParameters] = []
+
+        // Collect voiceover / dialogue intervals for Audio Auto-Ducking
+        let duckingWindows: [(start: Double, end: Double)] = project.tracks
+            .filter { $0.kind == .audio && !$0.isMuted }
+            .flatMap(\.clips)
+            .filter { !$0.isMuted && $0.displayName.localizedCaseInsensitiveContains("voiceover") }
+            .map { ($0.timelineStartTime, $0.timelineEndTime) }
 
         // Sort tracks by zIndex so lower tracks are inserted first
         let sortedTracks = project.tracks.sorted { $0.zIndex < $1.zIndex }
@@ -266,13 +297,7 @@ public actor CompositionEngine {
                     let insertAt = CMTime(seconds: clip.timelineStartTime, preferredTimescale: 600)
 
                     try compVideoTrack.insertTimeRange(sourceRange, of: sourceVideoTrack, at: insertAt)
-
-                    // Apply speed / speed curve time scaling
-                    let scaledDuration = CMTime(seconds: clip.timelineDuration, preferredTimescale: 600)
-                    let insertedRange = CMTimeRange(start: insertAt, duration: sourceDur)
-                    if abs(clip.averageSpeed - 1.0) > 0.005 {
-                        compVideoTrack.scaleTimeRange(insertedRange, toDuration: scaledDuration)
-                    }
+                    applySpeedMapping(to: compVideoTrack, clip: clip, insertAt: insertAt, sourceDur: sourceDur)
 
                     if let preferredTransform = try? await sourceVideoTrack.load(.preferredTransform) {
                         compVideoTrack.preferredTransform = preferredTransform
@@ -288,10 +313,8 @@ public actor CompositionEngine {
                            preferredTrackID: kCMPersistentTrackID_Invalid
                        ) {
                         try? compAudioTrack.insertTimeRange(sourceRange, of: sourceAudioTrack, at: insertAt)
-                        if abs(clip.averageSpeed - 1.0) > 0.005 {
-                            compAudioTrack.scaleTimeRange(insertedRange, toDuration: scaledDuration)
-                        }
-                        let params = makeAudioMixParameters(for: compAudioTrack, clip: clip)
+                        applySpeedMapping(to: compAudioTrack, clip: clip, insertAt: insertAt, sourceDur: sourceDur)
+                        let params = makeAudioMixParameters(for: compAudioTrack, clip: clip, duckingWindows: duckingWindows)
                         audioInputParams.append(params)
                     }
                 }
@@ -315,11 +338,8 @@ public actor CompositionEngine {
                     let insertAt = CMTime(seconds: clip.timelineStartTime, preferredTimescale: 600)
 
                     try? compAudioTrack.insertTimeRange(CMTimeRange(start: sourceStart, duration: sourceDur), of: sourceAudioTrack, at: insertAt)
-                    if abs(clip.averageSpeed - 1.0) > 0.005 {
-                        let scaledDuration = CMTime(seconds: clip.timelineDuration, preferredTimescale: 600)
-                        compAudioTrack.scaleTimeRange(CMTimeRange(start: insertAt, duration: sourceDur), toDuration: scaledDuration)
-                    }
-                    let params = makeAudioMixParameters(for: compAudioTrack, clip: clip)
+                    applySpeedMapping(to: compAudioTrack, clip: clip, insertAt: insertAt, sourceDur: sourceDur)
+                    let params = makeAudioMixParameters(for: compAudioTrack, clip: clip, duckingWindows: duckingWindows)
                     audioInputParams.append(params)
                 }
 
@@ -328,7 +348,29 @@ public actor CompositionEngine {
             }
         }
 
-        let totalDuration = max(0.1, max(project.duration, CMTimeGetSeconds(composition.duration)))
+        // Photo-only / Text-only slideshow support: ensure at least one video track drives the compositor
+        let targetDuration = max(0.1, max(project.duration, CMTimeGetSeconds(composition.duration)))
+        var requiredTrackIDs = Array(trackIDToClip.keys)
+        if requiredTrackIDs.isEmpty && project.duration > 0.05 {
+            if let blankURL = try? await ensureBlankCanvasVideoURL() {
+                let blankAsset = AVURLAsset(url: blankURL)
+                if let blankSrcTrack = try? await blankAsset.loadTracks(withMediaType: .video).first,
+                   let blankCompTrack = composition.addMutableTrack(
+                       withMediaType: .video,
+                       preferredTrackID: kCMPersistentTrackID_Invalid
+                   ) {
+                    let oneSec = CMTime(seconds: 1.0, preferredTimescale: 600)
+                    try? blankCompTrack.insertTimeRange(CMTimeRange(start: .zero, duration: oneSec), of: blankSrcTrack, at: .zero)
+                    blankCompTrack.scaleTimeRange(
+                        CMTimeRange(start: .zero, duration: oneSec),
+                        toDuration: CMTime(seconds: targetDuration, preferredTimescale: 600)
+                    )
+                    requiredTrackIDs.append(blankCompTrack.trackID)
+                }
+            }
+        }
+
+        let totalDuration = max(0.1, max(targetDuration, CMTimeGetSeconds(composition.duration)))
         let fullTimeRange = CMTimeRange(
             start: .zero,
             duration: CMTime(seconds: totalDuration, preferredTimescale: 600)
@@ -341,10 +383,11 @@ public actor CompositionEngine {
 
         let instruction = AuracutCompositionInstruction(
             timeRange: fullTimeRange,
-            requiredSourceTrackIDs: Array(trackIDToClip.keys),
+            requiredSourceTrackIDs: requiredTrackIDs,
             project: project,
             trackIDToClip: trackIDToClip,
-            renderSize: renderSize
+            renderSize: renderSize,
+            bypassEffects: bypassEffects
         )
         videoComposition.instructions = [instruction]
 
@@ -359,7 +402,101 @@ public actor CompositionEngine {
         )
     }
 
-    private func makeAudioMixParameters(for track: AVCompositionTrack, clip: Clip) -> AVMutableAudioMixInputParameters {
+    /// Applies constant speed or true piecewise speed ramping along the Bezier speed curve.
+    private func applySpeedMapping(
+        to track: AVMutableCompositionTrack,
+        clip: Clip,
+        insertAt: CMTime,
+        sourceDur: CMTime
+    ) {
+        if clip.speedCurvePreset != .none && clip.speedCurvePoints.count >= 2 {
+            let segments = 8
+            let sorted = clip.speedCurvePoints.sorted { $0.position < $1.position }
+            let totalSrc = CMTimeGetSeconds(sourceDur)
+            let segSrc = totalSrc / Double(segments)
+            var cursorSec = CMTimeGetSeconds(insertAt)
+
+            for i in 0..<segments {
+                let normMid = (Double(i) + 0.5) / Double(segments)
+                let speed = sampleSpeedCurve(at: normMid, points: sorted)
+                let segTargetDur = max(0.02, segSrc / max(0.1, speed))
+                let range = CMTimeRange(
+                    start: CMTime(seconds: cursorSec, preferredTimescale: 600),
+                    duration: CMTime(seconds: segSrc, preferredTimescale: 600)
+                )
+                track.scaleTimeRange(range, toDuration: CMTime(seconds: segTargetDur, preferredTimescale: 600))
+                cursorSec += segTargetDur
+            }
+        } else if abs(clip.speed - 1.0) > 0.005 {
+            let scaledDuration = CMTime(seconds: clip.timelineDuration, preferredTimescale: 600)
+            track.scaleTimeRange(CMTimeRange(start: insertAt, duration: sourceDur), toDuration: scaledDuration)
+        }
+    }
+
+    private func sampleSpeedCurve(at normPos: Double, points: [SpeedControlPoint]) -> Double {
+        guard !points.isEmpty else { return 1.0 }
+        if normPos <= points[0].position { return points[0].speed }
+        if normPos >= points[points.count - 1].position { return points[points.count - 1].speed }
+        for i in 0..<(points.count - 1) {
+            let a = points[i]
+            let b = points[i + 1]
+            if normPos >= a.position && normPos <= b.position {
+                let t = (normPos - a.position) / max(1e-5, b.position - a.position)
+                return a.speed + (b.speed - a.speed) * t
+            }
+        }
+        return 1.0
+    }
+
+    /// Generates a tiny 1-second blank `.mov` once in Caches so photo-only slideshows play & export cleanly.
+    private func ensureBlankCanvasVideoURL() async throws -> URL {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        let url = caches.appendingPathComponent("auracut_blank_1s.mov")
+        if FileManager.default.fileExists(atPath: url.path) {
+            return url
+        }
+
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(
+            mediaType: .video,
+            outputSettings: [
+                AVVideoCodecKey: AVVideoCodecType.h264,
+                AVVideoWidthKey: 64,
+                AVVideoHeightKey: 64
+            ]
+        )
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 64,
+                kCVPixelBufferHeightKey as String: 64
+            ]
+        )
+        writer.add(input)
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+
+        var pb: CVPixelBuffer?
+        CVPixelBufferCreate(kCFAllocatorDefault, 64, 64, kCVPixelFormatType_32BGRA, nil, &pb)
+        if let pb {
+            for frame in 0..<30 {
+                while !input.isReadyForMoreMediaData {
+                    try await Task.sleep(nanoseconds: 2_000_000)
+                }
+                adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30))
+            }
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        return url
+    }
+
+    private func makeAudioMixParameters(
+        for track: AVCompositionTrack,
+        clip: Clip,
+        duckingWindows: [(start: Double, end: Double)]
+    ) -> AVMutableAudioMixInputParameters {
         let params = AVMutableAudioMixInputParameters(track: track)
         params.audioTimePitchAlgorithm = clip.preservePitch ? .timeDomain : .varispeed
 
@@ -376,6 +513,27 @@ public actor CompositionEngine {
         if clip.fadeOutDuration > 0.02 {
             let fadeOutStart = CMTime(seconds: max(clip.timelineStartTime, clip.timelineEndTime - clip.fadeOutDuration), preferredTimescale: 600)
             params.setVolumeRamp(fromStartVolume: baseVol, toEndVolume: 0.0, timeRange: CMTimeRange(start: fadeOutStart, end: clipEnd))
+        }
+
+        // Audio Auto-Ducking: dip music volume to 28% during voiceovers
+        if clip.autoDuckingEnabled && !clip.displayName.localizedCaseInsensitiveContains("voiceover") {
+            let duckVol = baseVol * 0.28
+            for win in duckingWindows {
+                let overlapStart = max(clip.timelineStartTime, win.start)
+                let overlapEnd = min(clip.timelineEndTime, win.end)
+                guard overlapEnd > overlapStart + 0.1 else { continue }
+                let rampDur = min(0.25, (overlapEnd - overlapStart) * 0.25)
+                let downRange = CMTimeRange(
+                    start: CMTime(seconds: overlapStart, preferredTimescale: 600),
+                    duration: CMTime(seconds: rampDur, preferredTimescale: 600)
+                )
+                let upRange = CMTimeRange(
+                    start: CMTime(seconds: max(overlapStart, overlapEnd - rampDur), preferredTimescale: 600),
+                    duration: CMTime(seconds: rampDur, preferredTimescale: 600)
+                )
+                params.setVolumeRamp(fromStartVolume: baseVol, toEndVolume: duckVol, timeRange: downRange)
+                params.setVolumeRamp(fromStartVolume: duckVol, toEndVolume: baseVol, timeRange: upRange)
+            }
         }
 
         // Apply volume keyframes as piecewise ramps

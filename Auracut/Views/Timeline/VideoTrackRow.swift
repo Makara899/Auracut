@@ -28,8 +28,12 @@ public struct VideoTrackRow: View {
                     projectId: projectId,
                     width: clipWidth,
                     isSelected: isSelected,
+                    isOverlayTrack: track.kind == .overlay,
                     pixelsPerSecond: pixelsPerSecond,
                     onSelect: { appState.selectClip(clip, in: track) },
+                    onMoveOverlay: { newStart in
+                        appState.moveClip(id: clip.id, in: track.id, to: newStart)
+                    },
                     onTrimLeft: { deltaSeconds in
                         trimClipLeft(clip: clip, deltaSeconds: deltaSeconds)
                     },
@@ -105,12 +109,15 @@ private struct VideoClipTile: View {
     let projectId: UUID
     let width: CGFloat
     let isSelected: Bool
+    let isOverlayTrack: Bool
     let pixelsPerSecond: CGFloat
     let onSelect: () -> Void
+    let onMoveOverlay: (Double) -> Void
     let onTrimLeft: (Double) -> Void
     let onTrimRight: (Double) -> Void
 
     @State private var filmstrip: [UIImage] = []
+    @State private var dragStartTime: Double?
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -202,6 +209,21 @@ private struct VideoClipTile: View {
                 .stroke(isSelected ? AuracutTheme.accentCyan : Color.white.opacity(0.14), lineWidth: isSelected ? 2.2 : 1)
         )
         .onTapGesture(perform: onSelect)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 10)
+                .onChanged { value in
+                    guard isOverlayTrack else { return }
+                    if dragStartTime == nil { dragStartTime = clip.timelineStartTime }
+                    let deltaSec = Double(value.translation.width / max(10, pixelsPerSecond))
+                    onMoveOverlay(max(0.0, (dragStartTime ?? clip.timelineStartTime) + deltaSec))
+                }
+                .onEnded { _ in
+                    if isOverlayTrack {
+                        dragStartTime = nil
+                        HapticManager.shared.snapTick()
+                    }
+                }
+        )
         .task(id: "\(clip.activeMediaPath ?? "")_\(Int(width / 40))") {
             guard let url = ProjectPersistenceManager.shared.resolveMediaURL(relativePath: clip.activeMediaPath, projectId: projectId) else {
                 return

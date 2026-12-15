@@ -131,6 +131,99 @@ public struct Project: Codable, Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+public enum ProjectTemplate: String, CaseIterable, Identifiable, Sendable {
+    case beatSync = "Beat Sync Reel"
+    case cinematicVlog = "Cinematic Vlog"
+    case lyricVideo = "Lyric / Caption Reel"
+    case photoSlideshow = "Photo Slideshow"
+
+    public var id: String { rawValue }
+
+    public var subtitle: String {
+        switch self {
+        case .beatSync: return "9:16 • 60fps • Fast Cuts"
+        case .cinematicVlog: return "16:9 • 24fps • Film Look"
+        case .lyricVideo: return "9:16 • Karaoke Captions"
+        case .photoSlideshow: return "4:5 • Blur Canvas"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .beatSync: return "bolt.fill"
+        case .cinematicVlog: return "film.fill"
+        case .lyricVideo: return "captions.bubble.fill"
+        case .photoSlideshow: return "photo.stack.fill"
+        }
+    }
+
+    public func makeProject() -> Project {
+        switch self {
+        case .beatSync:
+            return Project(
+                name: "Beat Sync Edit",
+                aspectRatio: .portrait9x16,
+                frameRate: 60,
+                canvasBackground: CanvasBackground(style: .blurredVideo, blurRadius: 24)
+            )
+        case .cinematicVlog:
+            var proj = Project(
+                name: "Cinematic Vlog",
+                aspectRatio: .landscape16x9,
+                frameRate: 24,
+                canvasBackground: CanvasBackground(style: .solidColor, primaryColor: .black)
+            )
+            let grade = Clip(
+                type: .adjustment,
+                displayName: "Cine 2383 Look",
+                sourceDuration: 15.0,
+                sourceTrimDuration: 15.0,
+                timelineStartTime: 0.0,
+                filterPresetId: "film_kodak2383",
+                filterIntensity: 0.75
+            )
+            if let idx = proj.tracks.firstIndex(where: { $0.kind == .adjustment }) {
+                proj.tracks[idx].clips.append(grade)
+            }
+            return proj
+        case .lyricVideo:
+            var proj = Project(
+                name: "Lyric Reel",
+                aspectRatio: .portrait9x16,
+                frameRate: 30,
+                canvasBackground: CanvasBackground(style: .gradient)
+            )
+            let title = Clip(
+                type: .text,
+                displayName: "Tap to edit lyrics",
+                sourceDuration: 4.0,
+                sourceTrimDuration: 4.0,
+                timelineStartTime: 0.0,
+                textStyle: TextOverlayStyle(
+                    text: "AURACUT LYRICS",
+                    fontName: "AvenirNext-Heavy",
+                    fontSize: 42,
+                    textColor: .white,
+                    highlightColor: .yellow,
+                    backgroundPillEnabled: true,
+                    animation: .karaoke
+                )
+            )
+            if let idx = proj.tracks.firstIndex(where: { $0.kind == .text }) {
+                proj.tracks[idx].clips.append(title)
+            }
+            return proj
+        case .photoSlideshow:
+            return Project(
+                name: "Photo Slideshow",
+                aspectRatio: .social4x5,
+                frameRate: 30,
+                canvasBackground: CanvasBackground(style: .blurredVideo, blurRadius: 32)
+            )
+        }
+    }
+}
+
 public struct ProjectSummary: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let name: String

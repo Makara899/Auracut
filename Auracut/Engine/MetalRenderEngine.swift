@@ -53,6 +53,13 @@ struct MetalTransitionUniforms {
     var padding: Float = 0
 }
 
+struct MetalVideoFXUniforms {
+    var type: Int32
+    var intensity: Float
+    var time: Float
+    var padding: Float = 0
+}
+
 /// Zero-copy Metal + CoreImage GPU render engine powering both real-time 60/120fps preview and export.
 public final class MetalRenderEngine: @unchecked Sendable {
     public static let shared = MetalRenderEngine()
@@ -65,6 +72,7 @@ public final class MetalRenderEngine: @unchecked Sendable {
     private var chromaKeyPipeline: MTLComputePipelineState?
     private var maskPipeline: MTLComputePipelineState?
     private var transitionPipeline: MTLComputePipelineState?
+    private var videoFXPipeline: MTLComputePipelineState?
     private let colorSpace = CGColorSpaceCreateDeviceRGB()
 
     private init() {
@@ -101,6 +109,9 @@ public final class MetalRenderEngine: @unchecked Sendable {
         }
         if let fn = library.makeFunction(name: "auracutTransitionKernel") {
             transitionPipeline = try? device.makeComputePipelineState(function: fn)
+        }
+        if let fn = library.makeFunction(name: "auracutVideoFXKernel") {
+            videoFXPipeline = try? device.makeComputePipelineState(function: fn)
         }
     }
 
@@ -157,81 +168,108 @@ public final class MetalRenderEngine: @unchecked Sendable {
         clip: Clip,
         timelineTime: Double,
         renderSize: CGSize,
-        personMask: CIImage? = nil
+        personMask: CIImage? = nil,
+        bypassEffects: Bool = false
     ) -> CIImage {
         var image = inputImage
 
-        // 1. Apply AI Person Segmentation Cutout mask if enabled
-        if clip.aiBackgroundRemoval, let personMask {
-            let scaledMask = personMask.transformed(
-                by: CGAffineTransform(
-                    scaleX: image.extent.width / max(1, personMask.extent.width),
-                    y: image.extent.height / max(1, personMask.extent.height)
+        if !bypassEffects {
+            // 1. Apply AI Person Segmentation Cutout mask if enabled
+            if clip.aiBackgroundRemoval, let personMask {
+                let scaledMask = personMask.transformed(
+                    by: CGAffineTransform(
+                        scaleX: image.extent.width / max(1, personMask.extent.width),
+                        y: image.extent.height / max(1, personMask.extent.height)
+                    )
                 )
-            )
-            let blend = CIFilter.blendWithMask()
-            blend.inputImage = image
-            blend.backgroundImage = CIImage(color: .clear).cropped(to: image.extent)
-            blend.maskImage = scaledMask
-            if let cut = blend.outputImage {
-                image = cut
+                let blend = CIFilter.blendWithMask()
+                blend.inputImage = image
+                blend.backgroundImage = CIImage(color: .clear).cropped(to: image.extent)
+                blend.maskImage = scaledMask
+                if let cut = blend.outputImage {
+                    image = cut
+                }
+            }
+
+            // 2. Apply Chroma Key via Metal kernel
+            if clip.chromaKey.enabled {
+                image = applyChromaKeyMetal(image: image, settings: clip.chromaKey)
+            }
+
+            // 3. Apply Color Grading & 3D LUT / Preset via Metal kernel
+            let preset = FilterPreset.preset(withId: clip.filterPresetId)
+            if !clip.colorGrading.isNeutral || preset != nil {
+                image = applyColorGradingMetal(
+                    image: image,
+                    grading: clip.colorGrading,
+                    preset: preset,
+                    filterIntensity: clip.filterIntensity,
+                    time: Float(timelineTime)
+                )
+            }
+
+            // 4. Sharpen (CoreImage luminance sharpen)
+            if clip.colorGrading.sharpen > 0.01 {
+                let sharp = CIFilter.sharpenLuminance()
+                sharp.inputImage = image
+                sharp.sharpness = Float(clip.colorGrading.sharpen)
+                if let out = sharp.outputImage {
+                    image = out.cropped(to: image.extent)
+                }
+            }
+
+            // 5. Live Metal Video FX (Shake, Glitch, Glow, VHS, Blur Pulse, Flicker)
+            if clip.videoFX != .none {
+                image = applyVideoFXMetal(
+                    image: image,
+                    type: clip.videoFX,
+                    intensity: Float(clip.videoFXIntensity),
+                    time: Float(timelineTime)
+                )
+            }
+
+            // 6. Parametric Mask via Metal kernel
+            if clip.mask.shape != .none {
+                image = applyMaskMetal(image: image, mask: clip.mask)
             }
         }
 
-        // 2. Apply Chroma Key via Metal kernel
-        if clip.chromaKey.enabled {
-            image = applyChromaKeyMetal(image: image, settings: clip.chromaKey)
+        // 7. Fit to canvas + Keyframe Transform + Clip In/Out Animations + Flip
+        var eval = clip.evaluatedTransform(at: timelineTime)
+        if !bypassEffects {
+            eval = applyClipAnimations(to: eval, clip: clip, timelineTime: timelineTime)
         }
+        image = applyTransform(image: image, transform: eval, renderSize: renderSize)
 
-        // 3. Apply Color Grading & 3D LUT / Preset via Metal kernel
+        return image
+    }
+
+    /// Applies global adjustment layer grading + Video FX across the entire composited frame.
+    public func applyAdjustmentLayer(
+        to image: CIImage,
+        clip: Clip,
+        timelineTime: Double
+    ) -> CIImage {
+        var result = image
         let preset = FilterPreset.preset(withId: clip.filterPresetId)
         if !clip.colorGrading.isNeutral || preset != nil {
-            image = applyColorGradingMetal(
-                image: image,
+            result = applyColorGradingMetal(
+                image: result,
                 grading: clip.colorGrading,
                 preset: preset,
                 filterIntensity: clip.filterIntensity,
                 time: Float(timelineTime)
             )
         }
-
-        // 4. Sharpen (CoreImage luminance sharpen)
-        if clip.colorGrading.sharpen > 0.01 {
-            let sharp = CIFilter.sharpenLuminance()
-            sharp.inputImage = image
-            sharp.sharpness = Float(clip.colorGrading.sharpen)
-            if let out = sharp.outputImage {
-                image = out.cropped(to: image.extent)
-            }
+        if clip.videoFX != .none {
+            result = applyVideoFXMetal(
+                image: result,
+                type: clip.videoFX,
+                intensity: Float(clip.videoFXIntensity),
+                time: Float(timelineTime)
+            )
         }
-
-        // 5. Parametric Mask via Metal kernel
-        if clip.mask.shape != .none {
-            image = applyMaskMetal(image: image, mask: clip.mask)
-        }
-
-        // 6. Fit to canvas + Evaluated Keyframe Transform (Position, Scale, Rotation, Opacity)
-        let eval = clip.evaluatedTransform(at: timelineTime)
-        image = applyTransform(image: image, transform: eval, renderSize: renderSize)
-
-        return image
-    }
-
-    /// Applies global adjustment layer grading across the entire composited frame.
-    public func applyAdjustmentLayer(
-        to image: CIImage,
-        clip: Clip,
-        timelineTime: Double
-    ) -> CIImage {
-        let preset = FilterPreset.preset(withId: clip.filterPresetId)
-        guard !clip.colorGrading.isNeutral || preset != nil else { return image }
-        return applyColorGradingMetal(
-            image: image,
-            grading: clip.colorGrading,
-            preset: preset,
-            filterIntensity: clip.filterIntensity,
-            time: Float(timelineTime)
-        )
+        return result
     }
 
     // MARK: - Compositing & Blend Modes
@@ -311,7 +349,7 @@ public final class MetalRenderEngine: @unchecked Sendable {
         var animOffsetY: CGFloat = 0.0
 
         switch style.animation {
-        case .none:
+        case .none, .karaoke:
             break
         case .typewriter:
             let count = max(1, Int((Double(style.text.count) * animProgress).rounded(.up)))
@@ -345,6 +383,12 @@ public final class MetalRenderEngine: @unchecked Sendable {
                 blue: style.textColor.blue,
                 alpha: style.textColor.alpha
             )
+            let highlightColor = UIColor(
+                red: style.highlightColor.red,
+                green: style.highlightColor.green,
+                blue: style.highlightColor.blue,
+                alpha: style.highlightColor.alpha
+            )
             let strokeColor = UIColor(
                 red: style.strokeColor.red,
                 green: style.strokeColor.green,
@@ -372,7 +416,34 @@ public final class MetalRenderEngine: @unchecked Sendable {
                 attrs[.shadow] = shadow
             }
 
-            let attrString = NSAttributedString(string: displayText, attributes: attrs)
+            let attrString: NSAttributedString
+            if style.animation == .karaoke {
+                let mutable = NSMutableAttributedString()
+                let tokens: [CaptionWord]
+                if !style.captionWords.isEmpty {
+                    tokens = style.captionWords
+                } else {
+                    let splitWords = displayText.split(separator: " ").map(String.init)
+                    let step = clip.timelineDuration / Double(max(1, splitWords.count))
+                    tokens = splitWords.enumerated().map { idx, w in
+                        CaptionWord(text: w, startOffset: Double(idx) * step, endOffset: Double(idx + 1) * step)
+                    }
+                }
+                for (i, word) in tokens.enumerated() {
+                    var wordAttrs = attrs
+                    let isActive = localTime >= word.startOffset && localTime <= word.endOffset
+                    if isActive {
+                        wordAttrs[.foregroundColor] = highlightColor
+                        wordAttrs[.font] = UIFont(name: style.fontName, size: scaledFontSize * 1.16)
+                            ?? UIFont.systemFont(ofSize: scaledFontSize * 1.16, weight: .black)
+                    }
+                    let suffix = (i < tokens.count - 1) ? " " : ""
+                    mutable.append(NSAttributedString(string: word.text + suffix, attributes: wordAttrs))
+                }
+                attrString = mutable
+            } else {
+                attrString = NSAttributedString(string: displayText, attributes: attrs)
+            }
             let bounding = attrString.boundingRect(
                 with: CGSize(width: renderSize.width * 0.88, height: renderSize.height * 0.5),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -417,6 +488,43 @@ public final class MetalRenderEngine: @unchecked Sendable {
 
         guard let ci = CIImage(image: uiImage) else { return nil }
         let eval = clip.evaluatedTransform(at: timelineTime)
+        return applyTransform(image: ci, transform: eval, renderSize: renderSize)
+    }
+
+    /// Renders an emoji / sticker overlay with optional Vision face-tracking position.
+    public func renderStickerClip(
+        _ clip: Clip,
+        timelineTime: Double,
+        renderSize: CGSize,
+        trackedFaceCenter: CGPoint? = nil
+    ) -> CIImage? {
+        guard let symbol = clip.stickerSymbol, !symbol.isEmpty else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: renderSize, format: format)
+
+        let uiImage = renderer.image { _ in
+            let fontSize = renderSize.width * 0.24
+            let font = UIFont.systemFont(ofSize: fontSize)
+            let attr = NSAttributedString(string: symbol, attributes: [.font: font])
+            let size = attr.size()
+            let drawRect = CGRect(
+                x: (renderSize.width - size.width) * 0.5,
+                y: (renderSize.height - size.height) * 0.5,
+                width: size.width,
+                height: size.height
+            )
+            attr.draw(in: drawRect)
+        }
+
+        guard let ci = CIImage(image: uiImage) else { return nil }
+        var eval = clip.evaluatedTransform(at: timelineTime)
+        if clip.faceTracked, let face = trackedFaceCenter {
+            eval.positionX += Double(face.x)
+            eval.positionY += Double(face.y)
+        }
+        eval = applyClipAnimations(to: eval, clip: clip, timelineTime: timelineTime)
         return applyTransform(image: ci, transform: eval, renderSize: renderSize)
     }
 
@@ -568,18 +676,102 @@ public final class MetalRenderEngine: @unchecked Sendable {
         return ciImage(from: outTex, matching: extent) ?? image
     }
 
+    private func applyVideoFXMetal(image: CIImage, type: VideoFXType, intensity: Float, time: Float) -> CIImage {
+        let extent = image.extent
+        guard type != .none,
+              let device,
+              let queue = commandQueue,
+              let pipeline = videoFXPipeline,
+              let inTex = makeTexture(from: image, extent: extent, device: device),
+              let outTex = makeEmptyTexture(width: inTex.width, height: inTex.height, device: device),
+              let cmd = queue.makeCommandBuffer(),
+              let enc = cmd.makeComputeCommandEncoder() else {
+            return image
+        }
+
+        var uniforms = MetalVideoFXUniforms(type: type.shaderIndex, intensity: intensity, time: time)
+        enc.setComputePipelineState(pipeline)
+        enc.setTexture(inTex, index: 0)
+        enc.setTexture(outTex, index: 1)
+        enc.setBytes(&uniforms, length: MemoryLayout<MetalVideoFXUniforms>.stride, index: 0)
+        dispatchThreads(encoder: enc, pipeline: pipeline, width: outTex.width, height: outTex.height)
+        enc.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+
+        return ciImage(from: outTex, matching: extent) ?? image
+    }
+
+    private func applyClipAnimations(to base: ClipTransform, clip: Clip, timelineTime: Double) -> ClipTransform {
+        var t = base
+        let localTime = max(0.0, timelineTime - clip.timelineStartTime)
+        let dur = min(clip.animationDuration, clip.timelineDuration * 0.5)
+        guard dur > 0.02 else { return t }
+
+        if clip.animationIn != .none && localTime < dur {
+            let p = min(max(localTime / dur, 0.0), 1.0)
+            let eased = 1.0 - pow(1.0 - p, 3.0)
+            applySingleAnimation(clip.animationIn, progress: eased, rawProgress: p, isOut: false, to: &t)
+        }
+
+        let remaining = clip.timelineDuration - localTime
+        if clip.animationOut != .none && remaining < dur {
+            let p = min(max(1.0 - remaining / dur, 0.0), 1.0)
+            let eased = p * p * p
+            applySingleAnimation(clip.animationOut, progress: eased, rawProgress: p, isOut: true, to: &t)
+        }
+        return t
+    }
+
+    private func applySingleAnimation(
+        _ anim: ClipAnimationPreset,
+        progress: Double,
+        rawProgress: Double,
+        isOut: Bool,
+        to t: inout ClipTransform
+    ) {
+        let factor = isOut ? (1.0 - progress) : progress
+        switch anim {
+        case .none:
+            break
+        case .fade:
+            t.opacity *= factor
+        case .zoomIn:
+            t.scale *= (0.45 + 0.55 * factor)
+            t.opacity *= min(1.0, factor * 1.4)
+        case .zoomOut:
+            t.scale *= (1.55 - 0.55 * factor)
+            t.opacity *= min(1.0, factor * 1.4)
+        case .slideUp:
+            t.positionY += (1.0 - factor) * 0.85
+            t.opacity *= min(1.0, factor * 1.3)
+        case .bounce:
+            let overshoot = sin(rawProgress * .pi) * 0.18
+            t.scale *= (0.6 + 0.4 * factor + overshoot)
+        case .shake:
+            let damp = 1.0 - rawProgress
+            t.positionX += sin(rawProgress * .pi * 6.0) * 0.08 * damp
+            t.rotation += cos(rawProgress * .pi * 6.0) * 5.0 * damp
+        case .spin:
+            t.rotation += (1.0 - factor) * 180.0
+            t.scale *= (0.5 + 0.5 * factor)
+        }
+    }
+
     private func applyTransform(image: CIImage, transform: ClipTransform, renderSize: CGSize) -> CIImage {
         let imgExtent = image.extent
         guard imgExtent.width > 0, imgExtent.height > 0 else { return image }
 
         let fitScale = min(renderSize.width / imgExtent.width, renderSize.height / imgExtent.height)
         let totalScale = fitScale * CGFloat(transform.scale)
+        let scaleX = transform.flipHorizontal ? -totalScale : totalScale
+        let scaleY = transform.flipVertical ? -totalScale : totalScale
         let rad = CGFloat(-transform.rotation * .pi / 180.0)
         let tx = renderSize.width * 0.5 + CGFloat(transform.positionX) * renderSize.width * 0.5
         let ty = renderSize.height * 0.5 - CGFloat(transform.positionY) * renderSize.height * 0.5
 
         var affine = CGAffineTransform(translationX: -imgExtent.midX, y: -imgExtent.midY)
-        affine = affine.concatenating(CGAffineTransform(scaleX: totalScale, y: totalScale))
+        affine = affine.concatenating(CGAffineTransform(scaleX: scaleX, y: scaleY))
         affine = affine.concatenating(CGAffineTransform(rotationAngle: rad))
         affine = affine.concatenating(CGAffineTransform(translationX: tx, y: ty))
 

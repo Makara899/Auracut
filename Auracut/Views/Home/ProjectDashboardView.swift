@@ -6,6 +6,8 @@ public struct ProjectDashboardView: View {
     @State private var showingNewProjectSheet: Bool = false
     @State private var newProjectName: String = ""
     @State private var newAspectRatio: AspectRatioPreset = .portrait9x16
+    @State private var renamingProjectID: UUID?
+    @State private var renameDraft: String = ""
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: 14),
@@ -19,9 +21,10 @@ public struct ProjectDashboardView: View {
             ZStack {
                 AuracutTheme.background.ignoresSafeArea()
 
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     headerBar
                     newProjectBanner
+                    templatesStrip
                     projectsHeader
 
                     if appState.projectSummaries.isEmpty {
@@ -30,11 +33,16 @@ public struct ProjectDashboardView: View {
                         ScrollView {
                             LazyVGrid(columns: gridColumns, spacing: 14) {
                                 ForEach(appState.projectSummaries) { summary in
-                                    ProjectGridCard(summary: summary) {
-                                        Task { await appState.openProject(id: summary.id) }
-                                    } onDelete: {
-                                        Task { await appState.deleteProject(id: summary.id) }
-                                    }
+                                    ProjectGridCard(
+                                        summary: summary,
+                                        onOpen: { Task { await appState.openProject(id: summary.id) } },
+                                        onRename: {
+                                            renamingProjectID = summary.id
+                                            renameDraft = summary.name
+                                        },
+                                        onDuplicate: { Task { await appState.duplicateProject(id: summary.id) } },
+                                        onDelete: { Task { await appState.deleteProject(id: summary.id) } }
+                                    )
                                 }
                             }
                             .padding(.horizontal, 16)
@@ -65,6 +73,62 @@ public struct ProjectDashboardView: View {
             }
             .sheet(isPresented: $showingNewProjectSheet) {
                 newProjectSheet
+            }
+            .alert("Rename Project", isPresented: Binding(
+                get: { renamingProjectID != nil },
+                set: { if !$0 { renamingProjectID = nil } }
+            )) {
+                TextField("Project name", text: $renameDraft)
+                Button("Cancel", role: .cancel) { renamingProjectID = nil }
+                Button("Save") {
+                    if let id = renamingProjectID {
+                        let name = renameDraft
+                        renamingProjectID = nil
+                        Task { await appState.renameProject(id: id, newName: name) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var templatesStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("1-Tap Templates")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(AuracutTheme.textSecondary)
+                .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(ProjectTemplate.allCases) { tpl in
+                        Button {
+                            Task { await appState.createProjectFromTemplate(tpl) }
+                            HapticManager.shared.clipAction()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: tpl.systemImage)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(AuracutTheme.accentCyan)
+                                    .frame(width: 28, height: 28)
+                                    .background(AuracutTheme.accentCyan.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(tpl.rawValue)
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(AuracutTheme.textPrimary)
+                                    Text(tpl.subtitle)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(AuracutTheme.textSecondary)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AuracutTheme.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
             }
         }
     }
@@ -266,6 +330,8 @@ public struct ProjectDashboardView: View {
 private struct ProjectGridCard: View {
     let summary: ProjectSummary
     let onOpen: () -> Void
+    let onRename: () -> Void
+    let onDuplicate: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
@@ -322,6 +388,13 @@ private struct ProjectGridCard: View {
                 }
                 Spacer()
                 Menu {
+                    Button(action: onRename) {
+                        Label("Rename", systemImage: "pencil")
+                    }
+                    Button(action: onDuplicate) {
+                        Label("Duplicate", systemImage: "plus.square.on.square")
+                    }
+                    Divider()
                     Button(role: .destructive, action: onDelete) {
                         Label("Delete Project", systemImage: "trash")
                     }

@@ -9,6 +9,9 @@ public enum EditorToolSheet: String, Identifiable {
     case keyframes
     case textEditor
     case filtersAndEffects
+    case animations
+    case stickers
+    case captionLanguage
     case audioTools
     case canvasAspect
     case transitions
@@ -31,6 +34,8 @@ public final class AppState: ObservableObject {
     @Published public var selectedClipID: UUID?
     @Published public var activeSheet: EditorToolSheet?
     @Published public var isFullscreenPreview: Bool = false
+    @Published public var isComparingOriginal: Bool = false
+    @Published public var captionLanguage: CaptionLanguage = .english
 
     // MARK: - Playback & Timeline State
     @Published public var currentTime: Double = 0.0
@@ -105,16 +110,35 @@ public final class AppState: ObservableObject {
         await rebuildPlayerComposition()
     }
 
+    public func createProjectFromTemplate(_ template: ProjectTemplate) async {
+        let project = template.makeProject()
+        try? await persistence.save(project)
+        await openProject(project)
+        await refreshProjectSummaries()
+    }
+
+    public func renameProject(id: UUID, newName: String) async {
+        try? await persistence.renameProject(projectId: id, newName: newName)
+        await refreshProjectSummaries()
+    }
+
+    public func duplicateProject(id: UUID) async {
+        _ = try? await persistence.duplicateProject(projectId: id)
+        await refreshProjectSummaries()
+    }
+
     public func closeActiveProject() async {
         pause()
         if let project = activeProject {
             try? await persistence.save(project)
+            await persistence.cleanupUnusedMedia(for: project)
         }
         player.replaceCurrentItem(with: nil)
         activeProject = nil
         selectedClipID = nil
         selectedTrackID = nil
         activeSheet = nil
+        isComparingOriginal = false
         await refreshProjectSummaries()
     }
 
@@ -239,7 +263,8 @@ public final class AppState: ObservableObject {
             let built = try await CompositionEngine.shared.buildComposition(
                 for: project,
                 baseHeight: 720, // Snappy 60/120fps preview resolution
-                frameRate: project.frameRate
+                frameRate: project.frameRate,
+                bypassEffects: isComparingOriginal
             )
             let item = AVPlayerItem(asset: built.composition)
             item.videoComposition = built.videoComposition
@@ -704,23 +729,142 @@ public final class AppState: ObservableObject {
         }
     }
 
-    /// Runs `SFSpeechRecognizer` auto-captioning on the selected clip and places synced subtitle blocks on the text track.
-    public func runAutoCaptions() async {
+    /// Imports multiple videos or photos at once (Multi-Select Import).
+    public func importMultipleMedia(urls: [URL], asOverlay: Bool = false) async {
+        guard !urls.isEmpty else { return }
+        for url in urls {
+            await importVideoOrImage(from: url, asOverlay: asOverlay)
+        }
+    }
+
+    /// Reorders the selected primary video clip left (-1) or right (+1).
+    public func reorderSelectedClip(direction: Int) {
+        guard let clipID = selectedClipID else {
+            showBanner("Tap a clip first to move it.")
+            return
+        }
+        mutateProject { proj in
+            let pIdx = proj.primaryTrackIndex
+            guard let idx = proj.tracks[pIdx].clips.firstIndex(where: { $0.id == clipID }) else { return }
+            let newIdx = idx + direction
+            guard proj.tracks[pIdx].clips.indices.contains(newIdx) else { return }
+            proj.tracks[pIdx].clips.swapAt(idx, newIdx)
+            proj.tracks[pIdx].packMagnetically()
+        }
+        HapticManager.shared.snapTick()
+    }
+
+    /// 1-Tap Auto Beat-Sync: snaps primary video/photo clip durations to match yellow beat intervals from the audio track!
+    public func autoSyncClipsToBeats() {
+        guard let project = activeProject else { return }
+        let primaryClips = project.tracks[project.primaryTrackIndex].clips
+        guard !primaryClips.isEmpty else {
+            showBanner("Add photos or videos first before syncing to beats.")
+            return
+        }
+        let allBeats: [Double] = project.tracks
+            .filter { $0.kind == .audio }
+            .flatMap(\.clips)
+            .flatMap { clip in
+                clip.beatMarkers.map { clip.timelineStartTime + $0 }
+            }
+            .sorted()
+
+        guard allBeats.count >= 2 else {
+            showBanner("Add a song with detected beats first (Audio → From Photos).")
+            return
+        }
+
+        // Group every 2 beats for energetic TikTok/Reels pacing (~0.6s–1.4s per clip)
+        let strideStep = allBeats.count >= primaryClips.count * 2 ? 2 : 1
+        var cutPoints: [Double] = [0.0]
+        var idx = strideStep
+        while idx < allBeats.count {
+            if allBeats[idx] - (cutPoints.last ?? 0.0) >= 0.35 {
+                cutPoints.append(allBeats[idx])
+            }
+            idx += strideStep
+        }
+
+        mutateProject { proj in
+            let pIdx = proj.primaryTrackIndex
+            for i in proj.tracks[pIdx].clips.indices {
+                guard i + 1 < cutPoints.count else { break }
+                let targetDur = max(0.3, cutPoints[i + 1] - cutPoints[i])
+                let clip = proj.tracks[pIdx].clips[i]
+                let clampedSourceDur = clip.type == .image ? targetDur : min(clip.sourceDuration - clip.sourceStartTime, targetDur * clip.averageSpeed)
+                proj.tracks[pIdx].clips[i].sourceTrimDuration = max(0.25, clampedSourceDur)
+            }
+            proj.tracks[pIdx].packMagnetically()
+        }
+        showBanner("Synced \(primaryClips.count) clips to song beats!")
+        HapticManager.shared.notifySuccess()
+    }
+
+    public func flipSelectedClipHorizontal() {
+        mutateSelectedClip { $0.transform.flipHorizontal.toggle() }
+        HapticManager.shared.snapTick()
+    }
+
+    public func flipSelectedClipVertical() {
+        mutateSelectedClip { $0.transform.flipVertical.toggle() }
+        HapticManager.shared.snapTick()
+    }
+
+    public func rotateSelectedClip90() {
+        mutateSelectedClip {
+            $0.transform.rotation = ($0.transform.rotation + 90.0).truncatingRemainder(dividingBy: 360.0)
+        }
+        HapticManager.shared.snapTick()
+    }
+
+    public func addStickerClip(emoji: String, faceTracked: Bool) {
+        let clip = Clip(
+            type: .sticker,
+            displayName: faceTracked ? "\(emoji) (Face)" : emoji,
+            sourceDuration: 3.5,
+            sourceStartTime: 0,
+            sourceTrimDuration: 3.5,
+            timelineStartTime: currentTime,
+            stickerSymbol: emoji,
+            faceTracked: faceTracked
+        )
+        mutateProject { proj in
+            if let idx = proj.tracks.firstIndex(where: { $0.kind == .text }) {
+                proj.tracks[idx].clips.append(clip)
+                self.selectedTrackID = proj.tracks[idx].id
+                self.selectedClipID = clip.id
+            }
+        }
+        HapticManager.shared.clipAction()
+    }
+
+    public func toggleBeforeAfterCompare() {
+        isComparingOriginal.toggle()
+        HapticManager.shared.selectionChanged()
+        Task { await rebuildPlayerComposition() }
+    }
+
+    /// Runs `SFSpeechRecognizer` auto-captioning on the selected clip and places synced Karaoke subtitle blocks on the text track.
+    public func runAutoCaptions(language: CaptionLanguage? = nil) async {
+        let lang = language ?? captionLanguage
+        captionLanguage = lang
         guard let project = activeProject,
-              let clip = selectedClip,
+              let clip = selectedClip ?? project.tracks[project.primaryTrackIndex].clips.first,
               let mediaURL = persistence.resolveMediaURL(relativePath: clip.activeMediaPath, projectId: project.id) else {
             showBanner("Select a video or audio clip with dialogue first.")
             return
         }
 
         isBusy = true
-        busyMessage = "Transcribing speech to captions..."
+        busyMessage = "Transcribing \(lang.displayName)..."
         defer { isBusy = false }
 
         do {
             let captionClips = try await AutoCaptionService.shared.generateCaptions(
                 for: mediaURL,
-                clipTimelineStart: clip.timelineStartTime
+                clipTimelineStart: clip.timelineStartTime,
+                locale: Locale(identifier: lang.rawValue)
             )
             guard !captionClips.isEmpty else {
                 showBanner("No speech detected in the selected clip.")
@@ -733,7 +877,7 @@ public final class AppState: ObservableObject {
                     self.selectedClipID = captionClips.first?.id
                 }
             }
-            showBanner("Generated \(captionClips.count) synced caption blocks.")
+            showBanner("Generated \(captionClips.count) Karaoke caption blocks (\(lang.displayName)).")
             HapticManager.shared.notifySuccess()
         } catch {
             showBanner("Auto-Captions: \(error.localizedDescription)")

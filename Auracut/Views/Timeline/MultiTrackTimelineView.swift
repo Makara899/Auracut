@@ -209,7 +209,7 @@ public struct MultiTrackTimelineView: View {
                             )
                             .onTapGesture {
                                 appState.selectClip(clip, in: track)
-                                appState.activeSheet = .textEditor
+                                appState.activeSheet = (clip.type == .sticker) ? .animations : .textEditor
                             }
                         }
                         .offset(x: x)

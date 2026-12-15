@@ -16,7 +16,7 @@ public struct EditorMainView: View {
     @ObservedObject private var audioEngine = AudioEngine.shared
 
     @State private var dockCategory: DockCategory = .root
-    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var selectedSongVideoItem: PhotosPickerItem?
     @State private var importAsOverlay: Bool = false
     @State private var showingMediaPicker: Bool = false
@@ -98,15 +98,25 @@ public struct EditorMainView: View {
                 }
             }
         }
-        // Photos/Video Picker for Main Video & Overlay
-        .photosPicker(isPresented: $showingMediaPicker, selection: $selectedPhotoItem, matching: .any(of: [.videos, .images]))
-        .onChange(of: selectedPhotoItem) { _, newItem in
-            guard let newItem else { return }
+        // Multi-Select Photos/Video Picker (up to 20 clips at once!)
+        .photosPicker(
+            isPresented: $showingMediaPicker,
+            selection: $selectedPhotoItems,
+            maxSelectionCount: 20,
+            matching: .any(of: [.videos, .images])
+        )
+        .onChange(of: selectedPhotoItems) { _, newItems in
+            guard !newItems.isEmpty else { return }
+            let overlayFlag = importAsOverlay
             Task {
-                if let url = try? await loadTransferableMediaURL(from: newItem) {
-                    await appState.importVideoOrImage(from: url, asOverlay: importAsOverlay)
+                var urls: [URL] = []
+                for item in newItems {
+                    if let url = try? await loadTransferableMediaURL(from: item) {
+                        urls.append(url)
+                    }
                 }
-                selectedPhotoItem = nil
+                await appState.importMultipleMedia(urls: urls, asOverlay: overlayFlag)
+                selectedPhotoItems = []
             }
         }
         // Photos Video Picker for Extracting Songs / Sounds directly from Camera Roll Videos
@@ -223,6 +233,14 @@ public struct EditorMainView: View {
 
             HStack(spacing: 14) {
                 Button {
+                    appState.toggleBeforeAfterCompare()
+                } label: {
+                    Image(systemName: appState.isComparingOriginal ? "eye.slash.fill" : "eye")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(appState.isComparingOriginal ? AuracutTheme.beatYellow : .white)
+                }
+
+                Button {
                     appState.splitSelectedClipAtPlayhead()
                 } label: {
                     Image(systemName: "scissors")
@@ -329,11 +347,26 @@ public struct EditorMainView: View {
                         dockButton("Split", icon: "scissors", tint: AuracutTheme.accentCyan) {
                             appState.splitSelectedClipAtPlayhead()
                         }
+                        dockButton("Animate", icon: "sparkles") {
+                            appState.activeSheet = .animations
+                        }
                         dockButton("Speed", icon: "gauge.with.dots.needle.67percent") {
                             appState.activeSheet = .speed
                         }
                         dockButton("Color", icon: "slider.horizontal.3") {
                             appState.activeSheet = .colorGrading
+                        }
+                        dockButton("Flip", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right") {
+                            appState.flipSelectedClipHorizontal()
+                        }
+                        dockButton("Rotate 90°", icon: "rotate.right") {
+                            appState.rotateSelectedClip90()
+                        }
+                        dockButton("Move ◀", icon: "arrow.left.square") {
+                            appState.reorderSelectedClip(direction: -1)
+                        }
+                        dockButton("Move ▶", icon: "arrow.right.square") {
+                            appState.reorderSelectedClip(direction: 1)
                         }
                         dockButton("Keyframes", icon: "diamond") {
                             appState.activeSheet = .keyframes
@@ -355,6 +388,9 @@ public struct EditorMainView: View {
                         dockButton("From Photos", icon: "photo.on.rectangle.angled", tint: AuracutTheme.accentCyan) {
                             showingSongFromPhotosPicker = true
                         }
+                        dockButton("Beat Sync", icon: "bolt.fill", tint: AuracutTheme.beatYellow) {
+                            appState.autoSyncClipsToBeats()
+                        }
                         dockButton("Music File", icon: "folder.badge.plus") {
                             showingAudioImporter = true
                         }
@@ -373,7 +409,10 @@ public struct EditorMainView: View {
                             appState.addTextOverlay()
                         }
                         dockButton("Auto Captions", icon: "captions.bubble") {
-                            Task { await appState.runAutoCaptions() }
+                            appState.activeSheet = .captionLanguage
+                        }
+                        dockButton("Stickers", icon: "face.smiling") {
+                            appState.activeSheet = .stickers
                         }
                         dockButton("Style", icon: "textformat.size") {
                             appState.activeSheet = .textEditor
@@ -457,6 +496,12 @@ public struct EditorMainView: View {
             TextEditorSheet()
         case .filtersAndEffects:
             FiltersAndCutoutSheet()
+        case .animations:
+            AnimationPickerSheet()
+        case .stickers:
+            StickerPickerSheet()
+        case .captionLanguage:
+            CaptionLanguageSheet()
         case .audioTools:
             AudioToolsSheet(
                 onImportSongFromPhotos: { showingSongFromPhotosPicker = true },

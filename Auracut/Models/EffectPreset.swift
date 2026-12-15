@@ -456,7 +456,7 @@ public enum VoiceEffectPreset: String, Codable, CaseIterable, Sendable, Identifi
     }
 }
 
-// MARK: - Text Animation Presets
+// MARK: - Text Animation Presets & Caption Languages
 
 public enum TextAnimationPreset: String, Codable, CaseIterable, Sendable, Identifiable {
     case none = "None"
@@ -464,8 +464,90 @@ public enum TextAnimationPreset: String, Codable, CaseIterable, Sendable, Identi
     case bounce = "Bounce"
     case fade = "Fade"
     case slideUp = "Slide Up"
+    case karaoke = "Karaoke Pop"
 
     public var id: String { rawValue }
+}
+
+public enum CaptionLanguage: String, Codable, CaseIterable, Sendable, Identifiable {
+    case english = "en-US"
+    case khmer = "km-KH"
+    case thai = "th-TH"
+    case vietnamese = "vi-VN"
+    case japanese = "ja-JP"
+    case korean = "ko-KR"
+    case chinese = "zh-CN"
+    case french = "fr-FR"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .english: return "English (US)"
+        case .khmer: return "ភាសាខ្មែរ (Khmer)"
+        case .thai: return "ไทย (Thai)"
+        case .vietnamese: return "Tiếng Việt"
+        case .japanese: return "日本語 (Japanese)"
+        case .korean: return "한국어 (Korean)"
+        case .chinese: return "中文 (Chinese)"
+        case .french: return "Français"
+        }
+    }
+}
+
+// MARK: - Clip Animations (In / Out)
+
+public enum ClipAnimationPreset: String, Codable, CaseIterable, Sendable, Identifiable {
+    case none = "None"
+    case fade = "Fade"
+    case zoomIn = "Zoom In"
+    case zoomOut = "Zoom Out"
+    case slideUp = "Slide Up"
+    case bounce = "Bounce"
+    case shake = "Shake"
+    case spin = "Spin"
+
+    public var id: String { rawValue }
+}
+
+// MARK: - Live Metal Video FX
+
+public enum VideoFXType: String, Codable, CaseIterable, Sendable, Identifiable {
+    case none = "None"
+    case cameraShake = "Camera Shake"
+    case rgbGlitch = "RGB Glitch"
+    case neonGlow = "Neon Glow"
+    case vhsScanlines = "VHS Retro"
+    case blurPulse = "Blur Pulse"
+    case filmFlicker = "Film Flicker"
+
+    public var id: String { rawValue }
+
+    public var shaderIndex: Int32 {
+        switch self {
+        case .none: return 0
+        case .cameraShake: return 1
+        case .rgbGlitch: return 2
+        case .neonGlow: return 3
+        case .vhsScanlines: return 4
+        case .blurPulse: return 5
+        case .filmFlicker: return 6
+        }
+    }
+}
+
+// MARK: - Word-by-Word Karaoke Caption Token
+
+public struct CaptionWord: Codable, Equatable, Hashable, Sendable {
+    public var text: String
+    public var startOffset: Double
+    public var endOffset: Double
+
+    public init(text: String, startOffset: Double, endOffset: Double) {
+        self.text = text
+        self.startOffset = startOffset
+        self.endOffset = endOffset
+    }
 }
 
 public struct CodableColor: Codable, Equatable, Hashable, Sendable {

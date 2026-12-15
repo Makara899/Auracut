@@ -7,12 +7,14 @@ public struct CaptionSegment: Sendable, Equatable, Identifiable {
     public let text: String
     public let startTime: Double
     public let duration: Double
+    public let words: [CaptionWord]
 
-    public init(id: UUID = UUID(), text: String, startTime: Double, duration: Double) {
+    public init(id: UUID = UUID(), text: String, startTime: Double, duration: Double, words: [CaptionWord] = []) {
         self.id = id
         self.text = text
         self.startTime = startTime
         self.duration = duration
+        self.words = words
     }
 }
 
@@ -81,20 +83,23 @@ public actor AutoCaptionService {
         }
 
         let segments = groupWordsIntoCaptionBlocks(words.map { ($0.text, $0.timestamp, $0.duration) })
+        let defaultFont = locale.identifier.hasPrefix("km") ? "KhmerSangamMN" : "AvenirNext-Heavy"
         return segments.map { segment in
             var style = TextOverlayStyle(
                 text: segment.text,
-                fontName: "AvenirNext-Bold",
-                fontSize: 32,
+                fontName: defaultFont,
+                fontSize: 34,
                 textColor: .white,
+                highlightColor: .yellow,
                 strokeColor: .black,
-                strokeWidth: 2.0,
+                strokeWidth: 2.5,
                 shadowEnabled: true,
-                shadowRadius: 4.0,
+                shadowRadius: 5.0,
                 backgroundPillEnabled: true,
                 backgroundPillColor: CodableColor(red: 0, green: 0, blue: 0, alpha: 0.72),
-                animation: .fade,
-                animationDuration: 0.18
+                animation: .karaoke,
+                animationDuration: 0.18,
+                captionWords: segment.words
             )
             style.curvature = 0.0
 
@@ -105,7 +110,7 @@ public actor AutoCaptionService {
                 sourceStartTime: 0,
                 sourceTrimDuration: segment.duration,
                 timelineStartTime: clipTimelineStart + segment.startTime,
-                transform: ClipTransform(positionX: 0.0, positionY: 0.72, scale: 1.0, rotation: 0.0, opacity: 1.0),
+                transform: ClipTransform(positionX: 0.0, positionY: 0.68, scale: 1.0, rotation: 0.0, opacity: 1.0),
                 textStyle: style
             )
         }
@@ -115,9 +120,28 @@ public actor AutoCaptionService {
         guard !words.isEmpty else { return [] }
         var blocks: [CaptionSegment] = []
 
-        var currentWords: [String] = []
+        var currentWords: [(text: String, start: Double, end: Double)] = []
         var blockStart: Double = words[0].timestamp
         var blockEnd: Double = words[0].timestamp + max(0.3, words[0].duration)
+
+        func flushBlock() {
+            guard !currentWords.isEmpty else { return }
+            let mapped = currentWords.map {
+                CaptionWord(
+                    text: $0.text,
+                    startOffset: max(0.0, $0.start - blockStart),
+                    endOffset: max(0.05, $0.end - blockStart)
+                )
+            }
+            blocks.append(
+                CaptionSegment(
+                    text: currentWords.map(\.text).joined(separator: " "),
+                    startTime: blockStart,
+                    duration: max(0.35, blockEnd - blockStart),
+                    words: mapped
+                )
+            )
+        }
 
         for word in words {
             let wordEnd = word.timestamp + max(0.25, word.duration)
@@ -125,32 +149,17 @@ public actor AutoCaptionService {
             let projectedDuration = wordEnd - blockStart
 
             if !currentWords.isEmpty && (currentWords.count >= 5 || projectedDuration > 2.4 || gap > 0.6) {
-                blocks.append(
-                    CaptionSegment(
-                        text: currentWords.joined(separator: " "),
-                        startTime: blockStart,
-                        duration: max(0.35, blockEnd - blockStart)
-                    )
-                )
-                currentWords = [word.text]
+                flushBlock()
+                currentWords = [(word.text, word.timestamp, wordEnd)]
                 blockStart = word.timestamp
                 blockEnd = wordEnd
             } else {
-                currentWords.append(word.text)
+                currentWords.append((word.text, word.timestamp, wordEnd))
                 blockEnd = max(blockEnd, wordEnd)
             }
         }
 
-        if !currentWords.isEmpty {
-            blocks.append(
-                CaptionSegment(
-                    text: currentWords.joined(separator: " "),
-                    startTime: blockStart,
-                    duration: max(0.35, blockEnd - blockStart)
-                )
-            )
-        }
-
+        flushBlock()
         return blocks
     }
 }

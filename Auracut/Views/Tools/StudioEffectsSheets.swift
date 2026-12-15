@@ -5,7 +5,7 @@ import SwiftUI
 public struct FiltersAndCutoutSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
-    @State private var tab: Int = 0 // 0=Filters, 1=Cutout, 2=Mask, 3=Blend
+    @State private var tab: Int = 0 // 0=Filters, 1=Video FX, 2=Cutout, 3=Mask, 4=Blend
     @State private var selectedCategory: FilterCategory = .film
 
     public init() {}
@@ -19,16 +19,18 @@ public struct FiltersAndCutoutSheet: View {
                         VStack(spacing: 16) {
                             Picker("Section", selection: $tab) {
                                 Text("Filters").tag(0)
-                                Text("Cutout").tag(1)
-                                Text("Mask").tag(2)
-                                Text("Blend").tag(3)
+                                Text("FX").tag(1)
+                                Text("Cutout").tag(2)
+                                Text("Mask").tag(3)
+                                Text("Blend").tag(4)
                             }
                             .pickerStyle(.segmented)
 
                             switch tab {
                             case 0: filtersSection(clip: clip)
-                            case 1: cutoutSection(clip: clip)
-                            case 2: maskSection(clip: clip)
+                            case 1: videoFXSection(clip: clip)
+                            case 2: cutoutSection(clip: clip)
+                            case 3: maskSection(clip: clip)
                             default: blendSection(clip: clip)
                             }
                         }
@@ -48,6 +50,39 @@ public struct FiltersAndCutoutSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func videoFXSection(clip: Clip) -> some View {
+        VStack(spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
+                ForEach(VideoFXType.allCases) { fx in
+                    let isSelected = clip.videoFX == fx
+                    Button(fx.rawValue) {
+                        appState.mutateSelectedClip { $0.videoFX = fx }
+                        HapticManager.shared.snapTick()
+                    }
+                    .font(.caption.bold())
+                    .foregroundStyle(isSelected ? .black : .white)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(isSelected ? AuracutTheme.accentCyan : AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? AuracutTheme.accentCyan : AuracutTheme.border))
+                }
+            }
+
+            if clip.videoFX != .none {
+                VStack(alignment: .leading) {
+                    Text("FX Intensity (\(Int(clip.videoFXIntensity * 100))%)")
+                        .font(.caption.bold())
+                    Slider(value: Binding(
+                        get: { clip.videoFXIntensity },
+                        set: { val in appState.mutateSelectedClip(recordUndo: false) { $0.videoFXIntensity = val } }
+                    ), in: 0.05...1.0)
+                    .tint(AuracutTheme.accentCyan)
+                }
+                .padding(12)
+                .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
     }
 
     private func filtersSection(clip: Clip) -> some View {
@@ -292,6 +327,19 @@ public struct AudioToolsSheet: View {
                                 .background(AuracutTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
                         }
 
+                        // 1-Tap Auto Beat-Sync
+                        Button {
+                            appState.autoSyncClipsToBeats()
+                            dismiss()
+                        } label: {
+                            Label("1-Tap Auto Beat-Sync Clips to Song", systemImage: "bolt.fill")
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.black)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(AuracutTheme.beatYellow, in: RoundedRectangle(cornerRadius: 12))
+                        }
+
                         // Built-in SFX Library
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Built-In Sound Effects")
@@ -340,6 +388,12 @@ public struct AudioToolsSheet: View {
                                         appState.mutateSelectedClip { $0.noiseReductionEnabled = v }
                                         Task { await appState.applyAudioEffectsToSelectedClip() }
                                     }
+                                ))
+                                .tint(AuracutTheme.accentCyan)
+
+                                Toggle("Auto-Ducking (Lower Music on Voiceover)", isOn: Binding(
+                                    get: { clip.autoDuckingEnabled },
+                                    set: { v in appState.mutateSelectedClip { $0.autoDuckingEnabled = v } }
                                 ))
                                 .tint(AuracutTheme.accentCyan)
 
@@ -552,6 +606,192 @@ public struct TransitionPickerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+// MARK: - Clip Animations Sheet (In / Out)
+
+public struct AnimationPickerSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var isOutTab: Bool = false
+
+    public init() {}
+
+    public var body: some View {
+        NavigationStack {
+            ZStack {
+                AuracutTheme.background.ignoresSafeArea()
+                if let clip = appState.selectedClip {
+                    VStack(spacing: 16) {
+                        Picker("Phase", selection: $isOutTab) {
+                            Text("In Animation").tag(false)
+                            Text("Out Animation").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+
+                        let current = isOutTab ? clip.animationOut : clip.animationIn
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 10) {
+                            ForEach(ClipAnimationPreset.allCases) { anim in
+                                Button(anim.rawValue) {
+                                    appState.mutateSelectedClip { target in
+                                        if isOutTab {
+                                            target.animationOut = anim
+                                        } else {
+                                            target.animationIn = anim
+                                        }
+                                    }
+                                    HapticManager.shared.snapTick()
+                                }
+                                .font(.caption.bold())
+                                .foregroundStyle(current == anim ? .black : .white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(current == anim ? AuracutTheme.accentCyan : AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+
+                        VStack(alignment: .leading) {
+                            Text(String(format: "Duration: %.2fs", clip.animationDuration))
+                                .font(.caption.bold())
+                            Slider(value: Binding(
+                                get: { clip.animationDuration },
+                                set: { v in appState.mutateSelectedClip(recordUndo: false) { $0.animationDuration = v } }
+                            ), in: 0.15...2.0)
+                            .tint(AuracutTheme.accentCyan)
+                        }
+                        .padding(14)
+                        .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+
+                        Spacer()
+                    }
+                    .padding(16)
+                } else {
+                    Text("Select a video, photo, or sticker clip.")
+                        .foregroundStyle(AuracutTheme.textSecondary)
+                }
+            }
+            .navigationTitle("Clip Animations")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+// MARK: - Sticker & Face-Tracking Picker Sheet
+
+public struct StickerPickerSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var faceTracked: Bool = true
+
+    private let stickers = [
+        "🔥", "✨", "😎", "❤️", "🎬", "⚡", "👑", "💯",
+        "🎉", "😂", "🤩", "🫶", "🚀", "💎", "🎵", "🌟",
+        "🕶️", "🐱", "🦋", "🌈", "💥", "📸", "🎧", "🏆"
+    ]
+
+    public init() {}
+
+    public var body: some View {
+        NavigationStack {
+            ZStack {
+                AuracutTheme.background.ignoresSafeArea()
+                VStack(spacing: 14) {
+                    Toggle("Auto Face-Tracking (Apple Vision)", isOn: $faceTracked)
+                        .tint(AuracutTheme.accentCyan)
+                        .padding(12)
+                        .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 12)], spacing: 12) {
+                            ForEach(stickers, id: \.self) { emoji in
+                                Button {
+                                    appState.addStickerClip(emoji: emoji, faceTracked: faceTracked)
+                                    dismiss()
+                                } label: {
+                                    Text(emoji)
+                                        .font(.system(size: 36))
+                                        .frame(width: 64, height: 64)
+                                        .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle("Stickers & Face Track")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+// MARK: - Auto-Captions Language Selector (Including Khmer)
+
+public struct CaptionLanguageSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    public init() {}
+
+    public var body: some View {
+        NavigationStack {
+            ZStack {
+                AuracutTheme.background.ignoresSafeArea()
+                ScrollView {
+                    VStack(spacing: 10) {
+                        Text("Choose speech language for Word-by-Word Karaoke Auto-Captions:")
+                            .font(.caption)
+                            .foregroundStyle(AuracutTheme.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.bottom, 4)
+
+                        ForEach(CaptionLanguage.allCases) { lang in
+                            Button {
+                                dismiss()
+                                Task { await appState.runAutoCaptions(language: lang) }
+                            } label: {
+                                HStack {
+                                    Text(lang.displayName)
+                                        .font(.subheadline.bold())
+                                        .foregroundStyle(.white)
+                                    Spacer()
+                                    if appState.captionLanguage == lang {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(AuracutTheme.accentCyan)
+                                    }
+                                }
+                                .padding(14)
+                                .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("Auto-Captions Language")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
                 }
             }
         }

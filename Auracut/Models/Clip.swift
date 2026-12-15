@@ -20,19 +20,25 @@ public struct ClipTransform: Codable, Equatable, Hashable, Sendable {
     public var rotation: Double
     /// Opacity (0.0 ... 1.0)
     public var opacity: Double
+    public var flipHorizontal: Bool
+    public var flipVertical: Bool
 
     public init(
         positionX: Double = 0.0,
         positionY: Double = 0.0,
         scale: Double = 1.0,
         rotation: Double = 0.0,
-        opacity: Double = 1.0
+        opacity: Double = 1.0,
+        flipHorizontal: Bool = false,
+        flipVertical: Bool = false
     ) {
         self.positionX = positionX
         self.positionY = positionY
         self.scale = scale
         self.rotation = rotation
         self.opacity = opacity
+        self.flipHorizontal = flipHorizontal
+        self.flipVertical = flipVertical
     }
 
     public static let identity = ClipTransform()
@@ -43,6 +49,7 @@ public struct TextOverlayStyle: Codable, Equatable, Hashable, Sendable {
     public var fontName: String
     public var fontSize: Double
     public var textColor: CodableColor
+    public var highlightColor: CodableColor
     public var strokeColor: CodableColor
     public var strokeWidth: Double
     public var shadowEnabled: Bool
@@ -52,12 +59,14 @@ public struct TextOverlayStyle: Codable, Equatable, Hashable, Sendable {
     public var curvature: Double // -1.0 ... 1.0 (0 = straight)
     public var animation: TextAnimationPreset
     public var animationDuration: Double
+    public var captionWords: [CaptionWord]
 
     public init(
         text: String = "Auracut Title",
         fontName: String = "AvenirNext-Heavy",
         fontSize: Double = 48,
         textColor: CodableColor = .white,
+        highlightColor: CodableColor = .yellow,
         strokeColor: CodableColor = .black,
         strokeWidth: Double = 2.0,
         shadowEnabled: Bool = true,
@@ -66,12 +75,14 @@ public struct TextOverlayStyle: Codable, Equatable, Hashable, Sendable {
         backgroundPillColor: CodableColor = CodableColor(red: 0, green: 0, blue: 0, alpha: 0.65),
         curvature: Double = 0.0,
         animation: TextAnimationPreset = .fade,
-        animationDuration: Double = 0.45
+        animationDuration: Double = 0.45,
+        captionWords: [CaptionWord] = []
     ) {
         self.text = text
         self.fontName = fontName
         self.fontSize = fontSize
         self.textColor = textColor
+        self.highlightColor = highlightColor
         self.strokeColor = strokeColor
         self.strokeWidth = strokeWidth
         self.shadowEnabled = shadowEnabled
@@ -81,6 +92,7 @@ public struct TextOverlayStyle: Codable, Equatable, Hashable, Sendable {
         self.curvature = curvature
         self.animation = animation
         self.animationDuration = animationDuration
+        self.captionWords = captionWords
     }
 }
 
@@ -116,10 +128,15 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var blendMode: BlendModeOption
     public var keyframes: [Keyframe]
 
-    // MARK: Visual Effects, Grading, Cutout & Masks
+    // MARK: Visual Effects, Grading, Cutout, Animations & Masks
     public var colorGrading: ColorGradingParameters
     public var filterPresetId: String?
     public var filterIntensity: Double // 0.0 ... 1.0
+    public var videoFX: VideoFXType
+    public var videoFXIntensity: Double // 0.0 ... 1.0
+    public var animationIn: ClipAnimationPreset
+    public var animationOut: ClipAnimationPreset
+    public var animationDuration: Double
     public var aiBackgroundRemoval: Bool
     public var chromaKey: ChromaKeySettings
     public var mask: MaskSettings
@@ -131,6 +148,7 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var fadeInDuration: Double  // seconds
     public var fadeOutDuration: Double // seconds
     public var noiseReductionEnabled: Bool
+    public var autoDuckingEnabled: Bool
     public var voiceEffect: VoiceEffectPreset
     public var processedAudioRelativePath: String?
     public var beatMarkers: [Double]   // local offsets in seconds
@@ -163,6 +181,11 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         colorGrading: ColorGradingParameters = .neutral,
         filterPresetId: String? = nil,
         filterIntensity: Double = 1.0,
+        videoFX: VideoFXType = .none,
+        videoFXIntensity: Double = 0.7,
+        animationIn: ClipAnimationPreset = .none,
+        animationOut: ClipAnimationPreset = .none,
+        animationDuration: Double = 0.45,
         aiBackgroundRemoval: Bool = false,
         chromaKey: ChromaKeySettings = ChromaKeySettings(),
         mask: MaskSettings = MaskSettings(),
@@ -172,6 +195,7 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         fadeInDuration: Double = 0.0,
         fadeOutDuration: Double = 0.0,
         noiseReductionEnabled: Bool = false,
+        autoDuckingEnabled: Bool = false,
         voiceEffect: VoiceEffectPreset = .none,
         processedAudioRelativePath: String? = nil,
         beatMarkers: [Double] = [],
@@ -201,6 +225,11 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.colorGrading = colorGrading
         self.filterPresetId = filterPresetId
         self.filterIntensity = min(max(filterIntensity, 0.0), 1.0)
+        self.videoFX = videoFX
+        self.videoFXIntensity = min(max(videoFXIntensity, 0.0), 1.0)
+        self.animationIn = animationIn
+        self.animationOut = animationOut
+        self.animationDuration = min(max(animationDuration, 0.1), 2.5)
         self.aiBackgroundRemoval = aiBackgroundRemoval
         self.chromaKey = chromaKey
         self.mask = mask
@@ -210,6 +239,7 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.fadeInDuration = max(0.0, fadeInDuration)
         self.fadeOutDuration = max(0.0, fadeOutDuration)
         self.noiseReductionEnabled = noiseReductionEnabled
+        self.autoDuckingEnabled = autoDuckingEnabled
         self.voiceEffect = voiceEffect
         self.processedAudioRelativePath = processedAudioRelativePath
         self.beatMarkers = beatMarkers
@@ -255,7 +285,9 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
             positionY: KeyframeEvaluator.value(for: .positionY, at: localTime, keyframes: keyframes, fallback: transform.positionY),
             scale: KeyframeEvaluator.value(for: .scale, at: localTime, keyframes: keyframes, fallback: transform.scale),
             rotation: KeyframeEvaluator.value(for: .rotation, at: localTime, keyframes: keyframes, fallback: transform.rotation),
-            opacity: KeyframeEvaluator.value(for: .opacity, at: localTime, keyframes: keyframes, fallback: transform.opacity)
+            opacity: KeyframeEvaluator.value(for: .opacity, at: localTime, keyframes: keyframes, fallback: transform.opacity),
+            flipHorizontal: transform.flipHorizontal,
+            flipVertical: transform.flipVertical
         )
     }
 

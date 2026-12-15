@@ -47,6 +47,13 @@ struct TransitionUniforms {
     float padding;
 };
 
+struct VideoFXUniforms {
+    int type;         // 1=shake, 2=rgbGlitch, 3=neonGlow, 4=vhs, 5=blurPulse, 6=filmFlicker
+    float intensity;  // 0.0 ... 1.0
+    float time;
+    float padding;
+};
+
 // MARK: - Helpers
 
 inline float hash12(float2 p) {
@@ -404,4 +411,90 @@ kernel void auracutTransitionKernel(
     }
 
     outTex.write(result, gid);
+}
+
+// MARK: - 5. Live Metal Video FX Kernel (Shake, RGB Glitch, Neon Glow, VHS, Blur Pulse, Flicker)
+
+kernel void auracutVideoFXKernel(
+    texture2d<float, access::sample> inTex [[texture(0)]],
+    texture2d<float, access::write> outTex [[texture(1)]],
+    constant VideoFXUniforms &u [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    if (gid.x >= outTex.get_width() || gid.y >= outTex.get_height()) {
+        return;
+    }
+
+    constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+    float2 size = float2(max(1u, outTex.get_width()), max(1u, outTex.get_height()));
+    float2 uv = (float2(gid) + 0.5) / size;
+    float amt = clamp(u.intensity, 0.0, 1.0);
+    float4 color = inTex.sample(s, uv);
+
+    switch (u.type) {
+        case 1: { // Camera Shake
+            float sx = sin(u.time * 38.0) * 0.018 * amt;
+            float sy = cos(u.time * 47.0) * 0.018 * amt;
+            float zoom = 1.0 + 0.06 * amt;
+            float2 suv = (uv - 0.5) / zoom + 0.5 + float2(sx, sy);
+            color = inTex.sample(s, suv);
+            break;
+        }
+        case 2: { // RGB Chromatic Glitch
+            float band = hash12(float2(floor(uv.y * 28.0), floor(u.time * 24.0))) - 0.5;
+            float2 shift = float2(band * 0.045 * amt, 0.0);
+            float2 split = float2(0.014 * amt, 0.0);
+            color = float4(
+                inTex.sample(s, uv + shift + split).r,
+                inTex.sample(s, uv + shift).g,
+                inTex.sample(s, uv + shift - split).b,
+                color.a
+            );
+            break;
+        }
+        case 3: { // Neon Glow / Bloom
+            float4 bloom = float4(0.0);
+            float rad = 0.006 * amt;
+            for (int x = -2; x <= 2; x++) {
+                for (int y = -2; y <= 2; y++) {
+                    float4 sampleC = inTex.sample(s, uv + float2(float(x), float(y)) * rad);
+                    float lum = dot(sampleC.rgb, float3(0.2126, 0.7152, 0.0722));
+                    bloom += sampleC * smoothstep(0.55, 1.0, lum);
+                }
+            }
+            bloom /= 25.0;
+            color.rgb = clamp(color.rgb + bloom.rgb * amt * 1.45, 0.0, 1.0);
+            break;
+        }
+        case 4: { // VHS Scanlines & Color Bleed
+            float scanline = sin(uv.y * size.y * 1.4) * 0.08 * amt;
+            float jitter = (hash12(float2(floor(uv.y * 120.0), floor(u.time * 20.0))) - 0.5) * 0.008 * amt;
+            float4 rC = inTex.sample(s, uv + float2(0.006 * amt + jitter, 0.0));
+            float4 gC = inTex.sample(s, uv + float2(jitter, 0.0));
+            float4 bC = inTex.sample(s, uv - float2(0.006 * amt - jitter, 0.0));
+            float grain = (hash12(float2(gid) + float2(u.time * 91.0, u.time * 53.0)) - 0.5) * 0.14 * amt;
+            color = float4(clamp(float3(rC.r, gC.g, bC.b) - scanline + grain, 0.0, 1.0), color.a);
+            break;
+        }
+        case 5: { // Blur Pulse
+            float pulse = (0.5 + 0.5 * sin(u.time * 5.0)) * 0.012 * amt;
+            float4 accum = float4(0.0);
+            for (int x = -2; x <= 2; x++) {
+                for (int y = -2; y <= 2; y++) {
+                    accum += inTex.sample(s, uv + float2(float(x), float(y)) * pulse);
+                }
+            }
+            color = accum / 25.0;
+            break;
+        }
+        case 6: { // Film Flicker
+            float flick = 1.0 + (hash12(float2(floor(u.time * 18.0), 1.37)) - 0.5) * 0.35 * amt;
+            color.rgb = clamp(color.rgb * flick, 0.0, 1.0);
+            break;
+        }
+        default:
+            break;
+    }
+
+    outTex.write(color, gid);
 }
