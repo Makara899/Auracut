@@ -1,0 +1,12 @@
+# Xcode & macOS
+.DS_Store
+build/
+DerivedData/
+*.xcarchive
+*.ipa
+*.xcuserstate
+xcuserdata/
+
+# Swift / Temp
+*.swp
+*~

@@ -1,0 +1,456 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AC0100010000000000000001 /* AuracutApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200010000000000000001 /* AuracutApp.swift */; };
+		AC0100020000000000000001 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200020000000000000001 /* AppState.swift */; };
+		AC0100030000000000000001 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200030000000000000001 /* Project.swift */; };
+		AC0100040000000000000001 /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200040000000000000001 /* Track.swift */; };
+		AC0100050000000000000001 /* Clip.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200050000000000000001 /* Clip.swift */; };
+		AC0100060000000000000001 /* Keyframe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200060000000000000001 /* Keyframe.swift */; };
+		AC0100070000000000000001 /* EffectPreset.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200070000000000000001 /* EffectPreset.swift */; };
+		AC0100080000000000000001 /* CompositionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200080000000000000001 /* CompositionEngine.swift */; };
+		AC0100090000000000000001 /* MetalRenderEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200090000000000000001 /* MetalRenderEngine.swift */; };
+		AC0100100000000000000001 /* Shaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = AC0200100000000000000001 /* Shaders.metal */; };
+		AC0100110000000000000001 /* AudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200110000000000000001 /* AudioEngine.swift */; };
+		AC0100120000000000000001 /* VisionCutoutService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200120000000000000001 /* VisionCutoutService.swift */; };
+		AC0100130000000000000001 /* AutoCaptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200130000000000000001 /* AutoCaptionService.swift */; };
+		AC0100140000000000000001 /* ExportManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200140000000000000001 /* ExportManager.swift */; };
+		AC0100150000000000000001 /* ProjectDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200150000000000000001 /* ProjectDashboardView.swift */; };
+		AC0100160000000000000001 /* EditorMainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200160000000000000001 /* EditorMainView.swift */; };
+		AC0100170000000000000001 /* VideoPreviewCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200170000000000000001 /* VideoPreviewCanvas.swift */; };
+		AC0100180000000000000001 /* GestureOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200180000000000000001 /* GestureOverlayView.swift */; };
+		AC0100190000000000000001 /* MultiTrackTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200190000000000000001 /* MultiTrackTimelineView.swift */; };
+		AC0100200000000000000001 /* VideoTrackRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200200000000000000001 /* VideoTrackRow.swift */; };
+		AC0100210000000000000001 /* AudioWaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200210000000000000001 /* AudioWaveformView.swift */; };
+		AC0100220000000000000001 /* PlayheadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200220000000000000001 /* PlayheadView.swift */; };
+		AC0100230000000000000001 /* SpeedCurveEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200230000000000000001 /* SpeedCurveEditorView.swift */; };
+		AC0100240000000000000001 /* ColorGradingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200240000000000000001 /* ColorGradingView.swift */; };
+		AC0100250000000000000001 /* KeyframeEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200250000000000000001 /* KeyframeEditorView.swift */; };
+		AC0100260000000000000001 /* TextEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200260000000000000001 /* TextEditorSheet.swift */; };
+		AC0100270000000000000001 /* StudioEffectsSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200270000000000000001 /* StudioEffectsSheets.swift */; };
+		AC0100280000000000000001 /* ExportSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200280000000000000001 /* ExportSheetView.swift */; };
+		AC0100290000000000000001 /* ThumbnailCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200290000000000000001 /* ThumbnailCache.swift */; };
+		AC0100300000000000000001 /* WaveformGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200300000000000000001 /* WaveformGenerator.swift */; };
+		AC0100310000000000000001 /* HapticManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200310000000000000001 /* HapticManager.swift */; };
+		AC0100320000000000000001 /* ProjectPersistenceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200320000000000000001 /* ProjectPersistenceManager.swift */; };
+		AC0100330000000000000001 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0200330000000000000001 /* Theme.swift */; };
+		AC0100340000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AC0200340000000000000001 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AC0200000000000000000001 /* Auracut.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Auracut.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AC0200010000000000000001 /* AuracutApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuracutApp.swift; sourceTree = "<group>"; };
+		AC0200020000000000000001 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		AC0200030000000000000001 /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
+		AC0200040000000000000001 /* Track.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
+		AC0200050000000000000001 /* Clip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Clip.swift; sourceTree = "<group>"; };
+		AC0200060000000000000001 /* Keyframe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keyframe.swift; sourceTree = "<group>"; };
+		AC0200070000000000000001 /* EffectPreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectPreset.swift; sourceTree = "<group>"; };
+		AC0200080000000000000001 /* CompositionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositionEngine.swift; sourceTree = "<group>"; };
+		AC0200090000000000000001 /* MetalRenderEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalRenderEngine.swift; sourceTree = "<group>"; };
+		AC0200100000000000000001 /* Shaders.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Shaders.metal; sourceTree = "<group>"; };
+		AC0200110000000000000001 /* AudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEngine.swift; sourceTree = "<group>"; };
+		AC0200120000000000000001 /* VisionCutoutService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionCutoutService.swift; sourceTree = "<group>"; };
+		AC0200130000000000000001 /* AutoCaptionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoCaptionService.swift; sourceTree = "<group>"; };
+		AC0200140000000000000001 /* ExportManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportManager.swift; sourceTree = "<group>"; };
+		AC0200150000000000000001 /* ProjectDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectDashboardView.swift; sourceTree = "<group>"; };
+		AC0200160000000000000001 /* EditorMainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorMainView.swift; sourceTree = "<group>"; };
+		AC0200170000000000000001 /* VideoPreviewCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPreviewCanvas.swift; sourceTree = "<group>"; };
+		AC0200180000000000000001 /* GestureOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GestureOverlayView.swift; sourceTree = "<group>"; };
+		AC0200190000000000000001 /* MultiTrackTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiTrackTimelineView.swift; sourceTree = "<group>"; };
+		AC0200200000000000000001 /* VideoTrackRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrackRow.swift; sourceTree = "<group>"; };
+		AC0200210000000000000001 /* AudioWaveformView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioWaveformView.swift; sourceTree = "<group>"; };
+		AC0200220000000000000001 /* PlayheadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayheadView.swift; sourceTree = "<group>"; };
+		AC0200230000000000000001 /* SpeedCurveEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedCurveEditorView.swift; sourceTree = "<group>"; };
+		AC0200240000000000000001 /* ColorGradingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorGradingView.swift; sourceTree = "<group>"; };
+		AC0200250000000000000001 /* KeyframeEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyframeEditorView.swift; sourceTree = "<group>"; };
+		AC0200260000000000000001 /* TextEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextEditorSheet.swift; sourceTree = "<group>"; };
+		AC0200270000000000000001 /* StudioEffectsSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEffectsSheets.swift; sourceTree = "<group>"; };
+		AC0200280000000000000001 /* ExportSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportSheetView.swift; sourceTree = "<group>"; };
+		AC0200290000000000000001 /* ThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCache.swift; sourceTree = "<group>"; };
+		AC0200300000000000000001 /* WaveformGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformGenerator.swift; sourceTree = "<group>"; };
+		AC0200310000000000000001 /* HapticManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticManager.swift; sourceTree = "<group>"; };
+		AC0200320000000000000001 /* ProjectPersistenceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectPersistenceManager.swift; sourceTree = "<group>"; };
+		AC0200330000000000000001 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		AC0200340000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AC0200350000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AC0300010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AC0400000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				AC0400010000000000000001 /* Auracut */,
+				AC0400990000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AC0400010000000000000001 /* Auracut */ = {
+			isa = PBXGroup;
+			children = (
+				AC0400020000000000000001 /* App */,
+				AC0400030000000000000001 /* Models */,
+				AC0400040000000000000001 /* Engine */,
+				AC0400050000000000000001 /* Views */,
+				AC0400060000000000000001 /* Utils */,
+				AC0200340000000000000001 /* Assets.xcassets */,
+			);
+			path = Auracut;
+			sourceTree = "<group>";
+		};
+		AC0400020000000000000001 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200010000000000000001 /* AuracutApp.swift */,
+				AC0200020000000000000001 /* AppState.swift */,
+				AC0200350000000000000001 /* Info.plist */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		AC0400030000000000000001 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200030000000000000001 /* Project.swift */,
+				AC0200040000000000000001 /* Track.swift */,
+				AC0200050000000000000001 /* Clip.swift */,
+				AC0200060000000000000001 /* Keyframe.swift */,
+				AC0200070000000000000001 /* EffectPreset.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		AC0400040000000000000001 /* Engine */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200080000000000000001 /* CompositionEngine.swift */,
+				AC0200090000000000000001 /* MetalRenderEngine.swift */,
+				AC0200100000000000000001 /* Shaders.metal */,
+				AC0200110000000000000001 /* AudioEngine.swift */,
+				AC0200120000000000000001 /* VisionCutoutService.swift */,
+				AC0200130000000000000001 /* AutoCaptionService.swift */,
+				AC0200140000000000000001 /* ExportManager.swift */,
+			);
+			path = Engine;
+			sourceTree = "<group>";
+		};
+		AC0400050000000000000001 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				AC0400070000000000000001 /* Home */,
+				AC0400080000000000000001 /* Editor */,
+				AC0400090000000000000001 /* Timeline */,
+				AC0400100000000000000001 /* Tools */,
+				AC0400110000000000000001 /* Export */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		AC0400060000000000000001 /* Utils */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200290000000000000001 /* ThumbnailCache.swift */,
+				AC0200300000000000000001 /* WaveformGenerator.swift */,
+				AC0200310000000000000001 /* HapticManager.swift */,
+				AC0200320000000000000001 /* ProjectPersistenceManager.swift */,
+				AC0200330000000000000001 /* Theme.swift */,
+			);
+			path = Utils;
+			sourceTree = "<group>";
+		};
+		AC0400070000000000000001 /* Home */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200150000000000000001 /* ProjectDashboardView.swift */,
+			);
+			path = Home;
+			sourceTree = "<group>";
+		};
+		AC0400080000000000000001 /* Editor */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200160000000000000001 /* EditorMainView.swift */,
+				AC0200170000000000000001 /* VideoPreviewCanvas.swift */,
+				AC0200180000000000000001 /* GestureOverlayView.swift */,
+			);
+			path = Editor;
+			sourceTree = "<group>";
+		};
+		AC0400090000000000000001 /* Timeline */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200190000000000000001 /* MultiTrackTimelineView.swift */,
+				AC0200200000000000000001 /* VideoTrackRow.swift */,
+				AC0200210000000000000001 /* AudioWaveformView.swift */,
+				AC0200220000000000000001 /* PlayheadView.swift */,
+			);
+			path = Timeline;
+			sourceTree = "<group>";
+		};
+		AC0400100000000000000001 /* Tools */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200230000000000000001 /* SpeedCurveEditorView.swift */,
+				AC0200240000000000000001 /* ColorGradingView.swift */,
+				AC0200250000000000000001 /* KeyframeEditorView.swift */,
+				AC0200260000000000000001 /* TextEditorSheet.swift */,
+				AC0200270000000000000001 /* StudioEffectsSheets.swift */,
+			);
+			path = Tools;
+			sourceTree = "<group>";
+		};
+		AC0400110000000000000001 /* Export */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200280000000000000001 /* ExportSheetView.swift */,
+			);
+			path = Export;
+			sourceTree = "<group>";
+		};
+		AC0400990000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AC0200000000000000000001 /* Auracut.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AC0500010000000000000001 /* Auracut */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AC0800020000000000000001 /* Build configuration list for PBXNativeTarget "Auracut" */;
+			buildPhases = (
+				AC0600010000000000000001 /* Sources */,
+				AC0300010000000000000001 /* Frameworks */,
+				AC0700010000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Auracut;
+			productName = Auracut;
+			productReference = AC0200000000000000000001 /* Auracut.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AC0900010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					AC0500010000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = AC0800010000000000000001 /* Build configuration list for PBXProject "Auracut" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = AC0400000000000000000001;
+			productRefGroup = AC0400990000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AC0500010000000000000001 /* Auracut */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AC0700010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC0100340000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AC0600010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC0100010000000000000001 /* AuracutApp.swift in Sources */,
+				AC0100020000000000000001 /* AppState.swift in Sources */,
+				AC0100030000000000000001 /* Project.swift in Sources */,
+				AC0100040000000000000001 /* Track.swift in Sources */,
+				AC0100050000000000000001 /* Clip.swift in Sources */,
+				AC0100060000000000000001 /* Keyframe.swift in Sources */,
+				AC0100070000000000000001 /* EffectPreset.swift in Sources */,
+				AC0100080000000000000001 /* CompositionEngine.swift in Sources */,
+				AC0100090000000000000001 /* MetalRenderEngine.swift in Sources */,
+				AC0100100000000000000001 /* Shaders.metal in Sources */,
+				AC0100110000000000000001 /* AudioEngine.swift in Sources */,
+				AC0100120000000000000001 /* VisionCutoutService.swift in Sources */,
+				AC0100130000000000000001 /* AutoCaptionService.swift in Sources */,
+				AC0100140000000000000001 /* ExportManager.swift in Sources */,
+				AC0100150000000000000001 /* ProjectDashboardView.swift in Sources */,
+				AC0100160000000000000001 /* EditorMainView.swift in Sources */,
+				AC0100170000000000000001 /* VideoPreviewCanvas.swift in Sources */,
+				AC0100180000000000000001 /* GestureOverlayView.swift in Sources */,
+				AC0100190000000000000001 /* MultiTrackTimelineView.swift in Sources */,
+				AC0100200000000000000001 /* VideoTrackRow.swift in Sources */,
+				AC0100210000000000000001 /* AudioWaveformView.swift in Sources */,
+				AC0100220000000000000001 /* PlayheadView.swift in Sources */,
+				AC0100230000000000000001 /* SpeedCurveEditorView.swift in Sources */,
+				AC0100240000000000000001 /* ColorGradingView.swift in Sources */,
+				AC0100250000000000000001 /* KeyframeEditorView.swift in Sources */,
+				AC0100260000000000000001 /* TextEditorSheet.swift in Sources */,
+				AC0100270000000000000001 /* StudioEffectsSheets.swift in Sources */,
+				AC0100280000000000000001 /* ExportSheetView.swift in Sources */,
+				AC0100290000000000000001 /* ThumbnailCache.swift in Sources */,
+				AC0100300000000000000001 /* WaveformGenerator.swift in Sources */,
+				AC0100310000000000000001 /* HapticManager.swift in Sources */,
+				AC0100320000000000000001 /* ProjectPersistenceManager.swift in Sources */,
+				AC0100330000000000000001 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		AC0800110000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		AC0800120000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		AC0800210000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Auracut/App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.auracut.studio;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		AC0800220000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Auracut/App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.auracut.studio;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AC0800010000000000000001 /* Build configuration list for PBXProject "Auracut" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AC0800110000000000000001 /* Debug */,
+				AC0800120000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AC0800020000000000000001 /* Build configuration list for PBXNativeTarget "Auracut" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AC0800210000000000000001 /* Debug */,
+				AC0800220000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AC0900010000000000000001 /* Project object */;
+}

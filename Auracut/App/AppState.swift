@@ -1,0 +1,692 @@
+import Foundation
+import SwiftUI
+import AVFoundation
+import Combine
+
+public enum EditorToolSheet: String, Identifiable {
+    case speed
+    case colorGrading
+    case keyframes
+    case textEditor
+    case filtersAndEffects
+    case audioTools
+    case canvasAspect
+    case transitions
+    case export
+
+    public var id: String { rawValue }
+}
+
+/// Central MVVM state coordinator for Auracut.
+/// Owns the active `Project`, `AVPlayer` composition playback with throttled frame-accurate seeking,
+/// undo/redo history, auto-save debouncing, and all NLE timeline editing commands.
+@MainActor
+public final class AppState: ObservableObject {
+    // MARK: - Dashboard State
+    @Published public var projectSummaries: [ProjectSummary] = []
+
+    // MARK: - Active Editor State
+    @Published public var activeProject: Project?
+    @Published public var selectedTrackID: UUID?
+    @Published public var selectedClipID: UUID?
+    @Published public var activeSheet: EditorToolSheet?
+    @Published public var isFullscreenPreview: Bool = false
+
+    // MARK: - Playback & Timeline State
+    @Published public var currentTime: Double = 0.0
+    @Published public var isPlaying: Bool = false
+    /// Points per second on the timeline (pinch-to-zoom range: 12 ... 240 pt/s).
+    @Published public var timelineZoom: CGFloat = 64.0
+    @Published public var isBusy: Bool = false
+    @Published public var busyMessage: String = ""
+    @Published public var statusBanner: String?
+
+    // MARK: - AVPlayer & Scrubbing
+    public let player = AVPlayer()
+    private var timeObserverToken: Any?
+    private var isSeeking: Bool = false
+    private var pendingSeekTime: Double?
+    private var autoSaveTask: Task<Void, Never>?
+    private var rebuildTask: Task<Void, Never>?
+
+    // MARK: - Undo / Redo Stacks
+    @Published public private(set) var canUndo: Bool = false
+    @Published public private(set) var canRedo: Bool = false
+    private var undoStack: [Project] = []
+    private var redoStack: [Project] = []
+    private let maxUndoDepth = 35
+
+    private let persistence = ProjectPersistenceManager.shared
+
+    public init() {
+        setupTimeObserver()
+    }
+
+    deinit {
+        if let token = timeObserverToken {
+            player.removeTimeObserver(token)
+        }
+    }
+
+    // MARK: - Project Lifecycle
+
+    public func refreshProjectSummaries() async {
+        projectSummaries = await persistence.listProjectSummaries()
+    }
+
+    public func createNewProject(
+        name: String = "Project \(Int.random(in: 100...999))",
+        aspectRatio: AspectRatioPreset = .portrait9x16
+    ) async {
+        let project = Project(name: name, aspectRatio: aspectRatio)
+        try? await persistence.save(project)
+        await openProject(project)
+        await refreshProjectSummaries()
+    }
+
+    public func openProject(id: UUID) async {
+        do {
+            let loaded = try await persistence.load(projectId: id)
+            await openProject(loaded)
+        } catch {
+            showBanner("Unable to open project: \(error.localizedDescription)")
+        }
+    }
+
+    public func openProject(_ project: Project) async {
+        pause()
+        undoStack.removeAll()
+        redoStack.removeAll()
+        updateUndoFlags()
+        activeProject = project
+        selectedTrackID = project.tracks.first?.id
+        selectedClipID = project.tracks.first?.clips.first?.id
+        currentTime = 0.0
+        await rebuildPlayerComposition()
+    }
+
+    public func closeActiveProject() async {
+        pause()
+        if let project = activeProject {
+            try? await persistence.save(project)
+        }
+        player.replaceCurrentItem(with: nil)
+        activeProject = nil
+        selectedClipID = nil
+        selectedTrackID = nil
+        activeSheet = nil
+        await refreshProjectSummaries()
+    }
+
+    public func deleteProject(id: UUID) async {
+        try? await persistence.deleteProject(projectId: id)
+        await refreshProjectSummaries()
+    }
+
+    // MARK: - Selection Helpers
+
+    public var selectedClip: Clip? {
+        guard let project = activeProject, let clipID = selectedClipID else { return nil }
+        for track in project.tracks {
+            if let clip = track.clips.first(where: { $0.id == clipID }) {
+                return clip
+            }
+        }
+        return nil
+    }
+
+    public func selectClip(_ clip: Clip, in track: Track) {
+        selectedTrackID = track.id
+        selectedClipID = clip.id
+        HapticManager.shared.selectionChanged()
+    }
+
+    // MARK: - Mutation & Undo/Redo + Debounced Auto-Save
+
+    public func mutateProject(
+        recordUndo: Bool = true,
+        rebuildComposition: Bool = true,
+        _ mutation: (inout Project) -> Void
+    ) {
+        guard var project = activeProject else { return }
+        if recordUndo {
+            undoStack.append(project)
+            if undoStack.count > maxUndoDepth { undoStack.removeFirst() }
+            redoStack.removeAll()
+            updateUndoFlags()
+        }
+        mutation(&project)
+        project.updatedAt = Date()
+        activeProject = project
+
+        scheduleAutoSave()
+        if rebuildComposition {
+            scheduleCompositionRebuild()
+        }
+    }
+
+    public func mutateSelectedClip(
+        recordUndo: Bool = true,
+        rebuildComposition: Bool = true,
+        _ mutation: (inout Clip) -> Void
+    ) {
+        guard let clipID = selectedClipID else { return }
+        mutateProject(recordUndo: recordUndo, rebuildComposition: rebuildComposition) { project in
+            for tIdx in project.tracks.indices {
+                if let cIdx = project.tracks[tIdx].clips.firstIndex(where: { $0.id == clipID }) {
+                    mutation(&project.tracks[tIdx].clips[cIdx])
+                    if project.tracks[tIdx].kind == .primaryVideo {
+                        project.tracks[tIdx].packMagnetically()
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    public func undo() {
+        guard let previous = undoStack.popLast(), let current = activeProject else { return }
+        redoStack.append(current)
+        activeProject = previous
+        updateUndoFlags()
+        scheduleAutoSave()
+        scheduleCompositionRebuild()
+        HapticManager.shared.clipAction()
+    }
+
+    public func redo() {
+        guard let next = redoStack.popLast(), let current = activeProject else { return }
+        undoStack.append(current)
+        activeProject = next
+        updateUndoFlags()
+        scheduleAutoSave()
+        scheduleCompositionRebuild()
+        HapticManager.shared.clipAction()
+    }
+
+    private func updateUndoFlags() {
+        canUndo = !undoStack.isEmpty
+        canRedo = !redoStack.isEmpty
+    }
+
+    private func scheduleAutoSave() {
+        autoSaveTask?.cancel()
+        guard let snapshot = activeProject else { return }
+        autoSaveTask = Task {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled else { return }
+            try? await persistence.save(snapshot)
+        }
+    }
+
+    private func scheduleCompositionRebuild() {
+        rebuildTask?.cancel()
+        rebuildTask = Task {
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            await rebuildPlayerComposition()
+        }
+    }
+
+    // MARK: - AVPlayer Composition & Throttled Frame-Accurate Scrubbing
+
+    public func rebuildPlayerComposition() async {
+        guard let project = activeProject else { return }
+        let savedTime = currentTime
+        let wasPlaying = isPlaying
+
+        do {
+            let built = try await CompositionEngine.shared.buildComposition(
+                for: project,
+                baseHeight: 720, // Snappy 60/120fps preview resolution
+                frameRate: project.frameRate
+            )
+            let item = AVPlayerItem(asset: built.composition)
+            item.videoComposition = built.videoComposition
+            item.audioMix = built.audioMix
+            player.replaceCurrentItem(with: item)
+
+            let clampedTime = min(savedTime, max(0.0, built.duration))
+            await seekImmediately(to: clampedTime)
+            if wasPlaying {
+                player.play()
+            }
+        } catch {
+            // Empty timeline or unreadable clip — safely clear player
+            player.replaceCurrentItem(with: nil)
+        }
+    }
+
+    private func setupTimeObserver() {
+        let interval = CMTime(value: 1, timescale: 60)
+        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isSeeking else { return }
+                let sec = CMTimeGetSeconds(time)
+                if sec.isFinite {
+                    self.currentTime = max(0.0, sec)
+                    if let duration = self.activeProject?.duration, duration > 0, sec >= duration {
+                        self.pause()
+                    }
+                }
+            }
+        }
+    }
+
+    public func togglePlayPause() {
+        if isPlaying {
+            pause()
+        } else {
+            play()
+        }
+    }
+
+    public func play() {
+        guard let project = activeProject, project.duration > 0 else { return }
+        if currentTime >= project.duration - 0.05 {
+            scrub(to: 0.0)
+        }
+        player.play()
+        isPlaying = true
+    }
+
+    public func pause() {
+        player.pause()
+        isPlaying = false
+    }
+
+    /// Throttled frame-accurate playhead scrubbing using `AVPlayer.seek(to:toleranceBefore:toleranceAfter:)`.
+    public func scrub(to seconds: Double) {
+        let maxDur = max(0.0, activeProject?.duration ?? 0.0)
+        let clamped = min(max(seconds, 0.0), maxDur)
+        currentTime = clamped
+
+        guard player.currentItem != nil else { return }
+        if isSeeking {
+            pendingSeekTime = clamped
+            return
+        }
+        executeThrottledSeek(to: clamped)
+    }
+
+    private func executeThrottledSeek(to seconds: Double) {
+        isSeeking = true
+        let target = CMTime(seconds: seconds, preferredTimescale: 600)
+        let tolerance = CMTime(value: 1, timescale: 60)
+        player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isSeeking = false
+                if let pending = self.pendingSeekTime {
+                    self.pendingSeekTime = nil
+                    self.executeThrottledSeek(to: pending)
+                }
+            }
+        }
+    }
+
+    private func seekImmediately(to seconds: Double) async {
+        let target = CMTime(seconds: seconds, preferredTimescale: 600)
+        await player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    // MARK: - Media Import & Timeline Editing Commands
+
+    public func importVideoOrImage(from url: URL, asOverlay: Bool = false) async {
+        guard let project = activeProject else { return }
+        isBusy = true
+        busyMessage = "Importing media..."
+        defer { isBusy = false }
+
+        do {
+            let relPath = try await persistence.importMedia(from: url, into: project.id)
+            let localURL = persistence.resolveMediaURL(relativePath: relPath, projectId: project.id)!
+
+            let ext = url.pathExtension.lowercased()
+            let isImage = ["jpg", "jpeg", "png", "heic", "webp"].contains(ext)
+            var duration = 4.0
+            if !isImage {
+                let asset = AVURLAsset(url: localURL)
+                if let cmDur = try? await asset.load(.duration) {
+                    duration = max(0.2, CMTimeGetSeconds(cmDur))
+                }
+            }
+
+            let targetKind: TrackKind = asOverlay ? .overlay : .primaryVideo
+            let clip = Clip(
+                type: isImage ? .image : .video,
+                displayName: url.deletingPathExtension().lastPathComponent,
+                mediaRelativePath: relPath,
+                sourceDuration: duration,
+                sourceStartTime: 0,
+                sourceTrimDuration: duration,
+                timelineStartTime: asOverlay ? currentTime : (project.tracks.first(where: { $0.kind == .primaryVideo })?.duration ?? 0.0)
+            )
+
+            // Generate project thumbnail if missing
+            if project.thumbnailRelativePath == nil,
+               let thumb = await ThumbnailCache.shared.thumbnail(for: localURL, at: 0.2, targetWidth: 320),
+               let thumbRel = try? await persistence.saveThumbnail(thumb, for: project.id) {
+                mutateProject(recordUndo: false, rebuildComposition: false) { $0.thumbnailRelativePath = thumbRel }
+            }
+
+            mutateProject { proj in
+                if let idx = proj.tracks.firstIndex(where: { $0.kind == targetKind }) {
+                    proj.tracks[idx].clips.append(clip)
+                    if targetKind == .primaryVideo {
+                        proj.tracks[idx].packMagnetically()
+                    }
+                    self.selectedTrackID = proj.tracks[idx].id
+                    self.selectedClipID = clip.id
+                }
+            }
+            HapticManager.shared.clipAction()
+        } catch {
+            showBanner("Import failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func importAudioFile(from url: URL) async {
+        guard let project = activeProject else { return }
+        do {
+            let relPath = try await persistence.importMedia(from: url, into: project.id)
+            let localURL = persistence.resolveMediaURL(relativePath: relPath, projectId: project.id)!
+            let asset = AVURLAsset(url: localURL)
+            let cmDur = (try? await asset.load(.duration)) ?? CMTime(seconds: 5, preferredTimescale: 600)
+            let duration = max(0.2, CMTimeGetSeconds(cmDur))
+
+            let waveform = await WaveformGenerator.shared.waveform(for: localURL)
+            let clip = Clip(
+                type: .audio,
+                displayName: url.deletingPathExtension().lastPathComponent,
+                mediaRelativePath: relPath,
+                sourceDuration: duration,
+                sourceStartTime: 0,
+                sourceTrimDuration: duration,
+                timelineStartTime: currentTime,
+                beatMarkers: waveform.beatTimestamps
+            )
+
+            mutateProject { proj in
+                if let idx = proj.tracks.firstIndex(where: { $0.kind == .audio }) {
+                    proj.tracks[idx].clips.append(clip)
+                    self.selectedTrackID = proj.tracks[idx].id
+                    self.selectedClipID = clip.id
+                }
+            }
+            HapticManager.shared.clipAction()
+        } catch {
+            showBanner("Audio import failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Splits the currently selected clip at the playhead (`currentTime`).
+    public func splitSelectedClipAtPlayhead() {
+        guard let clip = selectedClip else { return }
+        let localTimelineOffset = currentTime - clip.timelineStartTime
+        guard localTimelineOffset > 0.1, localTimelineOffset < clip.timelineDuration - 0.1 else {
+            showBanner("Move playhead inside the clip to split.")
+            return
+        }
+
+        let sourceSplitDelta = localTimelineOffset * clip.averageSpeed
+
+        mutateProject { proj in
+            for tIdx in proj.tracks.indices {
+                guard let cIdx = proj.tracks[tIdx].clips.firstIndex(where: { $0.id == clip.id }) else { continue }
+                var left = proj.tracks[tIdx].clips[cIdx]
+                var right = left
+                right.id = UUID()
+
+                left.sourceTrimDuration = max(0.05, sourceSplitDelta)
+                right.sourceStartTime = left.sourceStartTime + sourceSplitDelta
+                right.sourceTrimDuration = max(0.05, clip.sourceTrimDuration - sourceSplitDelta)
+                right.timelineStartTime = currentTime
+                right.transitionOut = clip.transitionOut
+                left.transitionOut = nil
+
+                proj.tracks[tIdx].clips[cIdx] = left
+                proj.tracks[tIdx].clips.insert(right, at: cIdx + 1)
+                if proj.tracks[tIdx].kind == .primaryVideo {
+                    proj.tracks[tIdx].packMagnetically()
+                }
+                self.selectedClipID = right.id
+                break
+            }
+        }
+        HapticManager.shared.clipAction()
+    }
+
+    /// Deletes the selected clip (with magnetic ripple delete on the primary video track).
+    public func deleteSelectedClip() {
+        guard let clipID = selectedClipID else { return }
+        mutateProject { proj in
+            for tIdx in proj.tracks.indices {
+                if let cIdx = proj.tracks[tIdx].clips.firstIndex(where: { $0.id == clipID }) {
+                    proj.tracks[tIdx].clips.remove(at: cIdx)
+                    if proj.tracks[tIdx].kind == .primaryVideo {
+                        proj.tracks[tIdx].packMagnetically()
+                    }
+                    break
+                }
+            }
+        }
+        selectedClipID = nil
+        HapticManager.shared.clipAction()
+    }
+
+    /// Extracts a 3-second freeze frame at the playhead and inserts it into the storyline.
+    public func insertFreezeFrame() async {
+        guard let project = activeProject, let clip = selectedClip, clip.type == .video else { return }
+        isBusy = true
+        busyMessage = "Extracting freeze frame..."
+        defer { isBusy = false }
+
+        do {
+            let relPath = try await CompositionEngine.shared.extractFreezeFrame(
+                from: clip,
+                at: currentTime,
+                projectId: project.id
+            )
+            let freeze = Clip(
+                type: .image,
+                displayName: "Freeze Frame",
+                mediaRelativePath: relPath,
+                sourceDuration: 3.0,
+                sourceStartTime: 0,
+                sourceTrimDuration: 3.0,
+                timelineStartTime: currentTime,
+                isFreezeFrame: true
+            )
+            mutateProject { proj in
+                let pIdx = proj.primaryTrackIndex
+                proj.tracks[pIdx].clips.append(freeze)
+                proj.tracks[pIdx].packMagnetically()
+                self.selectedClipID = freeze.id
+            }
+            HapticManager.shared.notifySuccess()
+        } catch {
+            showBanner("Freeze frame failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Reverses the selected video clip via `AVAssetReader`/`AVAssetWriter`.
+    public func toggleReverseSelectedClip() async {
+        guard let project = activeProject, let clip = selectedClip, clip.type == .video else { return }
+        if clip.isReversed {
+            mutateSelectedClip { $0.isReversed = false }
+            return
+        }
+        if clip.reversedMediaRelativePath != nil {
+            mutateSelectedClip { $0.isReversed = true }
+            return
+        }
+
+        isBusy = true
+        busyMessage = "Generating reversed clip..."
+        defer { isBusy = false }
+
+        do {
+            let revRelPath = try await CompositionEngine.shared.generateReversedVideo(for: clip, projectId: project.id)
+            mutateSelectedClip {
+                $0.reversedMediaRelativePath = revRelPath
+                $0.isReversed = true
+            }
+            HapticManager.shared.notifySuccess()
+        } catch {
+            showBanner("Reverse failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Extracts audio from the selected video clip onto an audio track and mutes the original video.
+    public func extractAudioFromSelectedClip() async {
+        guard let project = activeProject,
+              let clip = selectedClip,
+              clip.type == .video,
+              let url = persistence.resolveMediaURL(relativePath: clip.activeMediaPath, projectId: project.id) else { return }
+
+        isBusy = true
+        busyMessage = "Extracting audio..."
+        defer { isBusy = false }
+
+        do {
+            let (relPath, duration) = try await AudioEngine.shared.extractAudio(from: url, projectId: project.id)
+            let audioURL = persistence.resolveMediaURL(relativePath: relPath, projectId: project.id)!
+            let wf = await WaveformGenerator.shared.waveform(for: audioURL)
+
+            let audioClip = Clip(
+                type: .audio,
+                displayName: "\(clip.displayName) (Audio)",
+                mediaRelativePath: relPath,
+                sourceDuration: duration,
+                sourceStartTime: clip.sourceStartTime,
+                sourceTrimDuration: clip.sourceTrimDuration,
+                timelineStartTime: clip.timelineStartTime,
+                beatMarkers: wf.beatTimestamps
+            )
+
+            mutateProject { proj in
+                // Mute source video clip
+                for tIdx in proj.tracks.indices {
+                    if let cIdx = proj.tracks[tIdx].clips.firstIndex(where: { $0.id == clip.id }) {
+                        proj.tracks[tIdx].clips[cIdx].isMuted = true
+                    }
+                }
+                if let aIdx = proj.tracks.firstIndex(where: { $0.kind == .audio }) {
+                    proj.tracks[aIdx].clips.append(audioClip)
+                    self.selectedTrackID = proj.tracks[aIdx].id
+                    self.selectedClipID = audioClip.id
+                }
+            }
+            HapticManager.shared.notifySuccess()
+        } catch {
+            showBanner(error.localizedDescription)
+        }
+    }
+
+    /// Runs `SFSpeechRecognizer` auto-captioning on the selected clip and places synced subtitle blocks on the text track.
+    public func runAutoCaptions() async {
+        guard let project = activeProject,
+              let clip = selectedClip,
+              let mediaURL = persistence.resolveMediaURL(relativePath: clip.activeMediaPath, projectId: project.id) else {
+            showBanner("Select a video or audio clip with dialogue first.")
+            return
+        }
+
+        isBusy = true
+        busyMessage = "Transcribing speech to captions..."
+        defer { isBusy = false }
+
+        do {
+            let captionClips = try await AutoCaptionService.shared.generateCaptions(
+                for: mediaURL,
+                clipTimelineStart: clip.timelineStartTime
+            )
+            guard !captionClips.isEmpty else {
+                showBanner("No speech detected in the selected clip.")
+                return
+            }
+            mutateProject { proj in
+                if let tIdx = proj.tracks.firstIndex(where: { $0.kind == .text }) {
+                    proj.tracks[tIdx].clips.append(contentsOf: captionClips)
+                    self.selectedTrackID = proj.tracks[tIdx].id
+                    self.selectedClipID = captionClips.first?.id
+                }
+            }
+            showBanner("Generated \(captionClips.count) synced caption blocks.")
+            HapticManager.shared.notifySuccess()
+        } catch {
+            showBanner("Auto-Captions: \(error.localizedDescription)")
+        }
+    }
+
+    /// Adds a new text overlay clip at the current playhead.
+    public func addTextOverlay(style: TextOverlayStyle = TextOverlayStyle()) {
+        let clip = Clip(
+            type: .text,
+            displayName: style.text,
+            sourceDuration: 3.0,
+            sourceStartTime: 0,
+            sourceTrimDuration: 3.0,
+            timelineStartTime: currentTime,
+            textStyle: style
+        )
+        mutateProject { proj in
+            if let idx = proj.tracks.firstIndex(where: { $0.kind == .text }) {
+                proj.tracks[idx].clips.append(clip)
+                self.selectedTrackID = proj.tracks[idx].id
+                self.selectedClipID = clip.id
+            }
+        }
+        activeSheet = .textEditor
+    }
+
+    /// Adds a global adjustment layer at the current playhead.
+    public func addAdjustmentLayer() {
+        let clip = Clip(
+            type: .adjustment,
+            displayName: "Adjustment Layer",
+            sourceDuration: 4.0,
+            sourceStartTime: 0,
+            sourceTrimDuration: 4.0,
+            timelineStartTime: currentTime
+        )
+        mutateProject { proj in
+            if let idx = proj.tracks.firstIndex(where: { $0.kind == .adjustment }) {
+                proj.tracks[idx].clips.append(clip)
+                self.selectedTrackID = proj.tracks[idx].id
+                self.selectedClipID = clip.id
+            }
+        }
+        activeSheet = .colorGrading
+    }
+
+    /// Adds a diamond keyframe at the current playhead for the specified property.
+    public func toggleKeyframe(for property: KeyframeProperty, value: Double, curve: InterpolationCurve = .easeInOut) {
+        guard let clip = selectedClip else { return }
+        let localTime = max(0.0, min(clip.timelineDuration, currentTime - clip.timelineStartTime))
+
+        mutateSelectedClip { target in
+            if let existingIdx = target.keyframes.firstIndex(where: {
+                $0.property == property && abs($0.timeOffset - localTime) < 0.08
+            }) {
+                target.keyframes.remove(at: existingIdx)
+            } else {
+                target.keyframes.append(
+                    Keyframe(property: property, timeOffset: localTime, value: value, curve: curve)
+                )
+            }
+        }
+        HapticManager.shared.snapTick()
+    }
+
+    public func showBanner(_ message: String) {
+        statusBanner = message
+        Task {
+            try? await Task.sleep(nanoseconds: 2_800_000_000)
+            if self.statusBanner == message {
+                self.statusBanner = nil
+            }
+        }
+    }
+}

@@ -1,0 +1,426 @@
+import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
+
+/// Main CapCut-style NLE studio workspace combining:
+/// Top Bar + Metal Video Preview Canvas + Transport Controls + Multi-Track Timeline + Bottom Tool Dock.
+public struct EditorMainView: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject private var audioEngine = AudioEngine.shared
+
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var importAsOverlay: Bool = false
+    @State private var showingMediaPicker: Bool = false
+    @State private var showingAudioImporter: Bool = false
+
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            AuracutTheme.background.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                if !appState.isFullscreenPreview {
+                    topStudioBar
+                }
+
+                // Video Preview Canvas (expands in fullscreen mode)
+                VideoPreviewCanvas()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: appState.isFullscreenPreview ? nil : 285)
+                    .frame(maxHeight: appState.isFullscreenPreview ? .infinity : 285)
+
+                playbackTransportBar
+
+                if !appState.isFullscreenPreview {
+                    // Multi-Track Timeline
+                    MultiTrackTimelineView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    // Live voiceover recording banner when active
+                    if audioEngine.isRecording {
+                        liveRecordingBar
+                    }
+
+                    // Bottom Tool Dock
+                    bottomToolDock
+                }
+            }
+
+            // Status toast banner
+            if let banner = appState.statusBanner {
+                VStack {
+                    Text(banner)
+                        .font(.caption.bold())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(AuracutTheme.surfaceElevated, in: Capsule())
+                        .overlay(Capsule().stroke(AuracutTheme.accentCyan.opacity(0.6), lineWidth: 1))
+                        .padding(.top, 56)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            // Busy progress overlay (e.g., reversing clip, extracting audio, auto-captions)
+            if appState.isBusy {
+                ZStack {
+                    Color.black.opacity(0.6).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .tint(AuracutTheme.accentCyan)
+                            .scaleEffect(1.2)
+                        Text(appState.busyMessage)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.white)
+                    }
+                    .padding(24)
+                    .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+        }
+        .photosPicker(isPresented: $showingMediaPicker, selection: $selectedPhotoItem, matching: .any(of: [.videos, .images]))
+        .onChange(of: selectedPhotoItem) { _, newItem in
+            guard let newItem else { return }
+            Task {
+                if let url = try? await loadTransferableMediaURL(from: newItem) {
+                    await appState.importVideoOrImage(from: url, asOverlay: importAsOverlay)
+                }
+                selectedPhotoItem = nil
+            }
+        }
+        .fileImporter(
+            isPresented: $showingAudioImporter,
+            allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .wav]
+        ) { result in
+            if case .success(let url) = result {
+                Task { await appState.importAudioFile(from: url) }
+            }
+        }
+        .sheet(item: $appState.activeSheet) { sheet in
+            toolSheetView(for: sheet)
+                .environmentObject(appState)
+        }
+    }
+
+    // MARK: - Top Studio Bar
+
+    private var topStudioBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                Task { await appState.closeActiveProject() }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(AuracutTheme.surface, in: Circle())
+            }
+
+            Button {
+                appState.activeSheet = .canvasAspect
+            } label: {
+                HStack(spacing: 4) {
+                    Text(appState.activeProject?.aspectRatio.rawValue ?? "9:16")
+                        .font(.system(size: 12, weight: .bold))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(AuracutTheme.surface, in: Capsule())
+            }
+
+            Spacer()
+
+            Button { appState.undo() } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .foregroundStyle(appState.canUndo ? .white : AuracutTheme.textMuted)
+            }
+            .disabled(!appState.canUndo)
+
+            Button { appState.redo() } label: {
+                Image(systemName: "arrow.uturn.forward")
+                    .foregroundStyle(appState.canRedo ? .white : AuracutTheme.textMuted)
+            }
+            .disabled(!appState.canRedo)
+
+            Button {
+                appState.pause()
+                appState.activeSheet = .export
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 12, weight: .bold))
+                    Text("Export")
+                        .font(.system(size: 13, weight: .bold))
+                }
+                .foregroundStyle(.black)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .background(AuracutTheme.accentCyan, in: Capsule())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(AuracutTheme.background)
+    }
+
+    // MARK: - Playback Transport Bar
+
+    private var playbackTransportBar: some View {
+        HStack {
+            Text("\(formatTimecode(appState.currentTime)) / \(formatTimecode(appState.activeProject?.duration ?? 0))")
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundStyle(AuracutTheme.textSecondary)
+
+            Spacer()
+
+            Button {
+                appState.togglePlayPause()
+                HapticManager.shared.selectionChanged()
+            } label: {
+                Image(systemName: appState.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 34)
+            }
+
+            Spacer()
+
+            HStack(spacing: 12) {
+                Button {
+                    importAsOverlay = false
+                    showingMediaPicker = true
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(AuracutTheme.accentCyan)
+                }
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        appState.isFullscreenPreview.toggle()
+                    }
+                } label: {
+                    Image(systemName: appState.isFullscreenPreview ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(AuracutTheme.surface)
+    }
+
+    // MARK: - Live Voiceover Recording Bar
+
+    private var liveRecordingBar: some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(AuracutTheme.accentCoral)
+                .frame(width: 10, height: 10)
+            Text(String(format: "REC %.1fs (%.0f dB)", audioEngine.recordingDuration, audioEngine.currentDecibels))
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white)
+
+            // Live mini dB meter bars
+            HStack(spacing: 2) {
+                ForEach(Array(audioEngine.liveMeterHistory.suffix(24).enumerated()), id: \.offset) { _, level in
+                    Capsule()
+                        .fill(AuracutTheme.accentCoral)
+                        .frame(width: 3, height: max(4, CGFloat(level) * 20))
+                }
+            }
+            Spacer()
+            Button("Stop") {
+                stopAndAttachVoiceover()
+            }
+            .font(.caption.bold())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(AuracutTheme.accentCoral, in: Capsule())
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(AuracutTheme.surfaceElevated)
+    }
+
+    // MARK: - Bottom CapCut-Style Tool Dock
+
+    private var bottomToolDock: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 18) {
+                dockButton("Split", icon: "scissors") {
+                    appState.splitSelectedClipAtPlayhead()
+                }
+                dockButton("Speed", icon: "gauge.with.dots.needle.67percent") {
+                    appState.activeSheet = .speed
+                }
+                dockButton("Keyframes", icon: "diamond") {
+                    appState.activeSheet = .keyframes
+                }
+                dockButton("Color", icon: "slider.horizontal.3") {
+                    appState.activeSheet = .colorGrading
+                }
+                dockButton("FX / Cutout", icon: "wand.and.stars") {
+                    appState.activeSheet = .filtersAndEffects
+                }
+                dockButton("Overlay", icon: "square.on.square") {
+                    importAsOverlay = true
+                    showingMediaPicker = true
+                }
+                dockButton("Text", icon: "textformat") {
+                    appState.addTextOverlay()
+                }
+                dockButton("Captions", icon: "captions.bubble") {
+                    Task { await appState.runAutoCaptions() }
+                }
+                dockButton("Audio", icon: "waveform") {
+                    appState.activeSheet = .audioTools
+                }
+                dockButton("Voiceover", icon: "mic.fill", tint: audioEngine.isRecording ? AuracutTheme.accentCoral : .white) {
+                    toggleVoiceoverRecording()
+                }
+                dockButton("Extract", icon: "music.note") {
+                    Task { await appState.extractAudioFromSelectedClip() }
+                }
+                dockButton("Freeze", icon: "snowflake") {
+                    Task { await appState.insertFreezeFrame() }
+                }
+                dockButton("Reverse", icon: "arrow.uturn.left.circle") {
+                    Task { await appState.toggleReverseSelectedClip() }
+                }
+                dockButton("Adjust", icon: "dial.medium") {
+                    appState.addAdjustmentLayer()
+                }
+                dockButton("Delete", icon: "trash", tint: AuracutTheme.accentCoral) {
+                    appState.deleteSelectedClip()
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        .background(AuracutTheme.surface)
+        .overlay(Rectangle().fill(AuracutTheme.border).frame(height: 1), alignment: .top)
+    }
+
+    private func dockButton(_ title: String, icon: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(AuracutTheme.textSecondary)
+            }
+            .frame(minWidth: 46)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Voiceover Helper
+
+    private func toggleVoiceoverRecording() {
+        guard let project = appState.activeProject else { return }
+        if audioEngine.isRecording {
+            stopAndAttachVoiceover()
+        } else {
+            Task {
+                do {
+                    _ = try await audioEngine.startVoiceoverRecording(projectId: project.id)
+                    HapticManager.shared.clipAction()
+                } catch {
+                    appState.showBanner(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func stopAndAttachVoiceover() {
+        guard let result = audioEngine.stopVoiceoverRecording() else { return }
+        let clip = Clip(
+            type: .audio,
+            displayName: "Voiceover",
+            mediaRelativePath: result.url.lastPathComponent,
+            sourceDuration: result.duration,
+            sourceStartTime: 0,
+            sourceTrimDuration: result.duration,
+            timelineStartTime: max(0.0, appState.currentTime - result.duration)
+        )
+        appState.mutateProject { proj in
+            if let idx = proj.tracks.firstIndex(where: { $0.kind == .audio }) {
+                proj.tracks[idx].clips.append(clip)
+                appState.selectedTrackID = proj.tracks[idx].id
+                appState.selectedClipID = clip.id
+            }
+        }
+        HapticManager.shared.notifySuccess()
+    }
+
+    // MARK: - Tool Sheet Router
+
+    @ViewBuilder
+    private func toolSheetView(for sheet: EditorToolSheet) -> some View {
+        switch sheet {
+        case .speed:
+            SpeedCurveEditorView()
+        case .colorGrading:
+            ColorGradingView()
+        case .keyframes:
+            KeyframeEditorView()
+        case .textEditor:
+            TextEditorSheet()
+        case .filtersAndEffects:
+            FiltersAndCutoutSheet()
+        case .audioTools:
+            AudioToolsSheet(onImportAudio: { showingAudioImporter = true })
+        case .canvasAspect:
+            CanvasAspectSheet()
+        case .transitions:
+            TransitionPickerSheet()
+        case .export:
+            ExportSheetView()
+        }
+    }
+
+    private func formatTimecode(_ seconds: Double) -> String {
+        let clamped = max(0.0, seconds)
+        let mins = Int(clamped) / 60
+        let secs = Int(clamped) % 60
+        let frames = Int((clamped.truncatingRemainder(dividingBy: 1.0)) * 30.0)
+        return String(format: "%02d:%02d.%02d", mins, secs, frames)
+    }
+
+    private func loadTransferableMediaURL(from item: PhotosPickerItem) async throws -> URL? {
+        if let movie = try? await item.loadTransferable(type: ImportedMovieTransferable.self) {
+            return movie.url
+        }
+        if let data = try? await item.loadTransferable(type: Data.self) {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+            try data.write(to: tmp)
+            return tmp
+        }
+        return nil
+    }
+}
+
+private struct ImportedMovieTransferable: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { movie in
+            SentTransferredFile(movie.url)
+        } importing: { received in
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString).\(received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension)")
+            try? FileManager.default.removeItem(at: copy)
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return Self(url: copy)
+        }
+    }
+}
