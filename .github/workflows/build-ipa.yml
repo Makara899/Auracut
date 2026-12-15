@@ -14,19 +14,15 @@ on:
 
 jobs:
   build-ipa:
-    name: Build Unsigned iOS .IPA (Xcode 16 / Swift 6)
-    runs-on: macos-15
+    name: Build Unsigned iOS .IPA (Xcode / Swift 6)
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select latest Xcode 16+
+      - name: Select latest Xcode
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$XCODE_APP" ]; then
-            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          fi
           xcodebuild -version
           swift --version
 
