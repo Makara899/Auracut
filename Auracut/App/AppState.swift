@@ -36,6 +36,7 @@ public final class AppState: ObservableObject {
     @Published public var isFullscreenPreview: Bool = false
     @Published public var isComparingOriginal: Bool = false
     @Published public var captionLanguage: CaptionLanguage = .english
+    @Published public var quickExportSettings: ExportSettings = ExportSettings()
 
     // MARK: - Playback & Timeline State
     @Published public var currentTime: Double = 0.0
@@ -260,10 +261,47 @@ public final class AppState: ObservableObject {
         mutation(&project)
         project.updatedAt = Date()
         activeProject = project
+        LiveRenderState.shared.update(project: project, bypassEffects: isComparingOriginal)
 
         scheduleAutoSave()
         if rebuildComposition {
             scheduleCompositionRebuild()
+        } else {
+            refreshCurrentPreviewFrame()
+        }
+    }
+
+    /// Lightweight visual-only mutation (color grading, filters, FX, transforms, opacity, masks, text)
+    /// that updates `LiveRenderState` immediately WITHOUT tearing down `AVPlayerItem`!
+    public func mutateSelectedClipVisual(
+        recordUndo: Bool = false,
+        _ mutation: (inout Clip) -> Void
+    ) {
+        mutateSelectedClip(recordUndo: recordUndo, rebuildComposition: false, mutation)
+    }
+
+    private func refreshCurrentPreviewFrame() {
+        guard !isPlaying, player.currentItem != nil else { return }
+        let t = currentTime
+        executeThrottledSeek(to: t)
+    }
+
+    /// Captures the current video frame at the playhead and sets it as the project's Cover thumbnail.
+    public func setCurrentFrameAsProjectCover() async {
+        guard let project = activeProject else { return }
+        let primaryClips = project.tracks[project.primaryTrackIndex].clips
+        let targetClip = primaryClips.first(where: { currentTime >= $0.timelineStartTime && currentTime <= $0.timelineEndTime }) ?? primaryClips.first
+        guard let clip = targetClip,
+              let url = persistence.resolveMediaURL(relativePath: clip.activeMediaPath, projectId: project.id) else {
+            showBanner("Add a video or photo first to set Cover.")
+            return
+        }
+        let localTime = max(0.0, (currentTime - clip.timelineStartTime) * clip.averageSpeed + clip.sourceStartTime)
+        if let thumb = await ThumbnailCache.shared.thumbnail(for: url, at: localTime, targetWidth: 360),
+           let thumbRel = try? await persistence.saveThumbnail(thumb, for: project.id) {
+            mutateProject(recordUndo: false, rebuildComposition: false) { $0.thumbnailRelativePath = thumbRel }
+            showBanner("Updated project Cover thumbnail!")
+            HapticManager.shared.notifySuccess()
         }
     }
 
@@ -338,11 +376,13 @@ public final class AppState: ObservableObject {
         let wasPlaying = isPlaying
 
         do {
+            LiveRenderState.shared.update(project: project, bypassEffects: isComparingOriginal)
             let built = try await CompositionEngine.shared.buildComposition(
                 for: project,
-                baseHeight: 720, // Snappy 60/120fps preview resolution
+                baseHeight: 540, // Optimized 540p Metal preview for buttery 60fps on iPhone 11 (Export stays full 720p-4K!)
                 frameRate: project.frameRate,
-                bypassEffects: isComparingOriginal
+                bypassEffects: isComparingOriginal,
+                isPreview: true
             )
             let item = AVPlayerItem(asset: built.composition)
             item.videoComposition = built.videoComposition
@@ -361,7 +401,8 @@ public final class AppState: ObservableObject {
     }
 
     private func setupTimeObserver() {
-        let interval = CMTime(value: 1, timescale: 60)
+        // 20 Hz UI clock prevents SwiftUI 60Hz full-tree redraw storms on iPhone 11 while video plays at full 60fps
+        let interval = CMTime(value: 1, timescale: 20)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor [weak self] in
                 guard let self, !self.isSeeking else { return }
@@ -919,8 +960,9 @@ public final class AppState: ObservableObject {
 
     public func toggleBeforeAfterCompare() {
         isComparingOriginal.toggle()
+        LiveRenderState.shared.update(project: activeProject, bypassEffects: isComparingOriginal)
+        refreshCurrentPreviewFrame()
         HapticManager.shared.selectionChanged()
-        Task { await rebuildPlayerComposition() }
     }
 
     /// Runs `SFSpeechRecognizer` auto-captioning on the selected clip and places synced Karaoke subtitle blocks on the text track.

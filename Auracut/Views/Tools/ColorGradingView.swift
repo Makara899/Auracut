@@ -27,37 +27,37 @@ public struct ColorGradingView: View {
                             }
 
                             gradingSlider("Brightness", value: clip.colorGrading.brightness, range: -1.0...1.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.brightness = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.brightness = val }
                             }
                             gradingSlider("Contrast", value: clip.colorGrading.contrast, range: 0.0...2.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.contrast = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.contrast = val }
                             }
                             gradingSlider("Saturation", value: clip.colorGrading.saturation, range: 0.0...2.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.saturation = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.saturation = val }
                             }
                             gradingSlider("Exposure", value: clip.colorGrading.exposure, range: -2.0...2.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.exposure = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.exposure = val }
                             }
                             gradingSlider("Sharpen", value: clip.colorGrading.sharpen, range: 0.0...2.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.sharpen = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.sharpen = val }
                             }
                             gradingSlider("Highlights", value: clip.colorGrading.highlights, range: -1.0...1.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.highlights = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.highlights = val }
                             }
                             gradingSlider("Shadows", value: clip.colorGrading.shadows, range: -1.0...1.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.shadows = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.shadows = val }
                             }
                             gradingSlider("Temperature", value: clip.colorGrading.temperature, range: -1.0...1.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.temperature = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.temperature = val }
                             }
                             gradingSlider("Tint", value: clip.colorGrading.tint, range: -1.0...1.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.tint = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.tint = val }
                             }
                             gradingSlider("Vignette", value: clip.colorGrading.vignette, range: 0.0...1.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.vignette = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.vignette = val }
                             }
                             gradingSlider("Film Grain", value: clip.colorGrading.grain, range: 0.0...1.0) { val in
-                                appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.grain = val }
+                                appState.mutateSelectedClipVisual { $0.colorGrading.grain = val }
                             }
                         }
                         .padding(16)

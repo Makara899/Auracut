@@ -38,6 +38,8 @@ public struct EditorMainView: View {
     @State private var showingSongFromPhotosPicker: Bool = false
     @State private var showingReplacePicker: Bool = false
     @State private var showingAudioImporter: Bool = false
+    @State private var showingQualityPopover: Bool = false
+    @State private var inlineLiveDrawer: EditorToolSheet?
 
     public init() {}
 
@@ -68,32 +70,62 @@ public struct EditorMainView: View {
                     playbackTransportBar(totalHeight: totalH)
 
                     if !appState.isFullscreenPreview {
-                        // Multi-Track Timeline with inline "+ Add Video" and "+ Add Song" buttons
-                        MultiTrackTimelineView(
-                            onAddVideo: {
-                                importAsOverlay = false
-                                showingMediaPicker = true
-                            },
-                            onAddAudio: {
-                                appState.activeSheet = .audioTools
+                        if let drawer = inlineLiveDrawer {
+                            // Live Un-Dimmed CapCut Inline Drawer over the timeline area (preview stays 100% bright & live!)
+                            VStack(spacing: 0) {
+                                HStack {
+                                    Text(drawerTitle(for: drawer))
+                                        .font(.caption.bold())
+                                        .foregroundStyle(AuracutTheme.textSecondary)
+                                    Spacer()
+                                    Button {
+                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                                            inlineLiveDrawer = nil
+                                        }
+                                    } label: {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 22))
+                                            .foregroundStyle(AuracutTheme.accentCyan)
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(AuracutTheme.surface)
+
+                                toolSheetView(for: drawer)
+                                    .environmentObject(appState)
                             }
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(AuracutTheme.background)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        } else {
+                            // Multi-Track Timeline with Fixed-Center White Playhead
+                            MultiTrackTimelineView(
+                                onAddVideo: {
+                                    importAsOverlay = false
+                                    showingMediaPicker = true
+                                },
+                                onAddAudio: {
+                                    appState.activeSheet = .audioTools
+                                }
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                        // Live voiceover recording banner when active
-                        if audioEngine.isRecording {
-                            liveRecordingBar
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            // Live voiceover recording banner when active
+                            if audioEngine.isRecording {
+                                liveRecordingBar
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+
+                            // Quick Inline Volume / Opacity Slider Bar (CapCut-style)
+                            if let slider = activeInlineSlider, let clip = appState.selectedClip {
+                                inlineSliderBar(slider: slider, clip: clip)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+
+                            // Smart Auto-Context CapCut Bottom Tool Dock
+                            bottomToolDock
                         }
-
-                        // Quick Inline Volume / Opacity Slider Bar (CapCut-style)
-                        if let slider = activeInlineSlider, let clip = appState.selectedClip {
-                            inlineSliderBar(slider: slider, clip: clip)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                        }
-
-                        // Smart Auto-Context CapCut Bottom Tool Dock
-                        bottomToolDock
                     }
                 }
 
@@ -214,7 +246,7 @@ public struct EditorMainView: View {
         }
     }
 
-    // MARK: - Top Studio Bar
+    // MARK: - Exact CapCut Top Studio Bar (✕ left | 1080P ▾ + Export ↑ right)
 
     private var topStudioBar: some View {
         HStack(spacing: 12) {
@@ -224,77 +256,76 @@ public struct EditorMainView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(AuracutTheme.surface, in: Circle())
+                    .frame(width: 34, height: 34)
             }
 
+            Spacer()
+
+            // CapCut 1080P ▾ Quick Quality & FPS Popover
             Button {
-                appState.activeSheet = .canvasAspect
+                showingQualityPopover.toggle()
             } label: {
-                HStack(spacing: 5) {
-                    Text(appState.activeProject?.aspectRatio.rawValue ?? "9:16")
+                HStack(spacing: 4) {
+                    Text(appState.quickExportSettings.resolution.rawValue.uppercased())
                         .font(.system(size: 13, weight: .bold))
-                    Text("\(appState.activeProject?.frameRate ?? 30)fps")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(AuracutTheme.accentCyan)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(AuracutTheme.textSecondary)
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(AuracutTheme.surface, in: Capsule())
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(AuracutTheme.surfaceElevated, in: Capsule())
+            }
+            .popover(isPresented: $showingQualityPopover) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Export Quality")
+                        .font(.headline)
+                    Picker("Resolution", selection: $appState.quickExportSettings.resolution) {
+                        ForEach(ExportResolution.allCases) { r in Text(r.rawValue).tag(r) }
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Frame Rate", selection: $appState.quickExportSettings.frameRate) {
+                        ForEach(ExportFrameRate.allCases) { f in Text(f.label).tag(f) }
+                    }
+                    .pickerStyle(.segmented)
+                    Button("Done") { showingQualityPopover = false }
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(AuracutTheme.accentCyan, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .padding(16)
+                .frame(width: 280)
+                .presentationCompactAdaptation(.popover)
             }
 
-            Spacer()
-
-            HStack(spacing: 16) {
-                Button { appState.undo() } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(appState.canUndo ? .white : AuracutTheme.textMuted)
-                }
-                .disabled(!appState.canUndo)
-
-                Button { appState.redo() } label: {
-                    Image(systemName: "arrow.uturn.forward")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(appState.canRedo ? .white : AuracutTheme.textMuted)
-                }
-                .disabled(!appState.canRedo)
-            }
-
+            // CapCut Solid Cyan Export Icon Button (↑)
             Button {
                 appState.pause()
                 appState.activeSheet = .export
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.up.to.line")
-                        .font(.system(size: 12, weight: .heavy))
-                    Text("Export")
-                        .font(.system(size: 13, weight: .bold))
-                }
-                .foregroundStyle(.black)
-                .padding(.horizontal, 15)
-                .padding(.vertical, 8)
-                .background(AuracutTheme.accentCyan, in: Capsule())
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 15, weight: .black))
+                    .foregroundStyle(.black)
+                    .frame(width: 34, height: 32)
+                    .background(AuracutTheme.accentCyan, in: RoundedRectangle(cornerRadius: 8))
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .background(AuracutTheme.background)
     }
 
-    // MARK: - Playback Transport Bar + Draggable Preview Resizer
+    // MARK: - Exact CapCut Transport Bar (Timecode left | Play center | ◆ Keyframe + Undo/Redo + Fullscreen right)
 
     private func playbackTransportBar(totalHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             if !appState.isFullscreenPreview {
-                // Sleek draggable pill so user can smoothly resize preview display anytime
                 Capsule()
-                    .fill(Color.white.opacity(0.22))
-                    .frame(width: 38, height: 4)
+                    .fill(Color.white.opacity(0.2))
+                    .frame(width: 36, height: 4)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -313,12 +344,12 @@ public struct EditorMainView: View {
             }
 
             HStack {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Text(formatTimecode(appState.currentTime))
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(.white)
                     Text("/ \(formatTimecode(appState.activeProject?.duration ?? 0))")
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(AuracutTheme.textSecondary)
                 }
 
@@ -328,34 +359,41 @@ public struct EditorMainView: View {
                     appState.togglePlayPause()
                     HapticManager.shared.selectionChanged()
                 } label: {
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.12))
-                            .frame(width: 40, height: 40)
-                        Image(systemName: appState.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
+                    Image(systemName: appState.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 36)
                 }
 
                 Spacer()
 
-                HStack(spacing: 16) {
+                HStack(spacing: 14) {
+                    // 1-Tap CapCut Keyframe Diamond right on the Transport Bar!
                     Button {
-                        appState.toggleBeforeAfterCompare()
+                        if let clip = appState.selectedClip {
+                            appState.toggleKeyframe(for: .scale, value: clip.transform.scale)
+                        } else {
+                            appState.showBanner("Select a clip to add a Keyframe.")
+                        }
                     } label: {
-                        Image(systemName: appState.isComparingOriginal ? "eye.slash.fill" : "eye")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(appState.isComparingOriginal ? AuracutTheme.beatYellow : .white)
+                        Image(systemName: "diamond.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(appState.selectedClip?.keyframes.isEmpty == false ? AuracutTheme.accentCyan : .white)
                     }
 
-                    Button {
-                        appState.splitSelectedClipAtPlayhead()
-                    } label: {
-                        Image(systemName: "scissors")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(AuracutTheme.accentCyan)
+                    Button { appState.undo() } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(appState.canUndo ? .white : AuracutTheme.textMuted)
                     }
+                    .disabled(!appState.canUndo)
+
+                    Button { appState.redo() } label: {
+                        Image(systemName: "arrow.uturn.forward")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(appState.canRedo ? .white : AuracutTheme.textMuted)
+                    }
+                    .disabled(!appState.canRedo)
 
                     Button {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
@@ -363,16 +401,25 @@ public struct EditorMainView: View {
                         }
                     } label: {
                         Image(systemName: appState.isFullscreenPreview ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white)
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 7)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 6)
         }
-        .background(AuracutTheme.surface)
-        .overlay(Rectangle().fill(AuracutTheme.border).frame(height: 1), alignment: .bottom)
+        .background(AuracutTheme.background)
+    }
+
+    private func drawerTitle(for sheet: EditorToolSheet) -> String {
+        switch sheet {
+        case .colorGrading: return "Color Adjust (Live Preview)"
+        case .filtersAndEffects: return "Filters, Video FX, Cutout & Mask"
+        case .animations: return "Clip Animations"
+        case .transitions: return "Metal Transitions"
+        default: return "Studio Tool"
+        }
     }
 
     // MARK: - Inline CapCut Quick Slider (Volume / Opacity)
@@ -400,7 +447,7 @@ public struct EditorMainView: View {
             } else {
                 Slider(value: Binding(
                     get: { clip.transform.opacity },
-                    set: { v in appState.mutateSelectedClip(recordUndo: false) { $0.transform.opacity = v } }
+                    set: { v in appState.mutateSelectedClipVisual { $0.transform.opacity = v } }
                 ), in: 0...1.0)
                 .tint(AuracutTheme.accentCyan)
                 Text("\(Int(clip.transform.opacity * 100))%")
@@ -498,7 +545,7 @@ public struct EditorMainView: View {
                             showingMediaPicker = true
                         }
                         dockButton("Effects", icon: "wand.and.stars") {
-                            appState.activeSheet = .filtersAndEffects
+                            inlineLiveDrawer = .filtersAndEffects
                         }
                         dockButton("Ratio", icon: "aspectratio") {
                             appState.activeSheet = .canvasAspect
@@ -515,7 +562,7 @@ public struct EditorMainView: View {
                             appState.activeSheet = .speed
                         }
                         dockButton("Animate", icon: "sparkles") {
-                            appState.activeSheet = .animations
+                            inlineLiveDrawer = .animations
                         }
                         dockButton("Volume", icon: "speaker.wave.2", tint: activeInlineSlider == .volume ? AuracutTheme.accentCyan : .white) {
                             activeInlineSlider = (activeInlineSlider == .volume) ? nil : .volume
@@ -524,10 +571,10 @@ public struct EditorMainView: View {
                             activeInlineSlider = (activeInlineSlider == .opacity) ? nil : .opacity
                         }
                         dockButton("FX / Cutout", icon: "wand.and.stars") {
-                            appState.activeSheet = .filtersAndEffects
+                            inlineLiveDrawer = .filtersAndEffects
                         }
                         dockButton("Color", icon: "slider.horizontal.3") {
-                            appState.activeSheet = .colorGrading
+                            inlineLiveDrawer = .colorGrading
                         }
                         dockButton("Replace", icon: "arrow.triangle.2.circlepath") {
                             showingReplacePicker = true

@@ -4,6 +4,35 @@ import CoreImage
 import CoreVideo
 import UIKit
 
+// MARK: - Lock-Protected Live Render State (Zero-Rebuild Preview Updates!)
+
+/// Allows real-time slider, color, FX, transform, and text edits to reflect in `AuracutVideoCompositor`
+/// instantaneously without tearing down or rebuilding `AVPlayerItem` (eliminates iPhone 11 freezes!).
+public final class LiveRenderState: @unchecked Sendable {
+    public static let shared = LiveRenderState()
+    private let lock = NSLock()
+    private var latestProject: Project?
+    private var latestBypassEffects: Bool = false
+
+    private init() {}
+
+    public func update(project: Project?, bypassEffects: Bool) {
+        lock.lock()
+        latestProject = project
+        latestBypassEffects = bypassEffects
+        lock.unlock()
+    }
+
+    public func snapshot(fallbackProject: Project, fallbackBypass: Bool, isPreview: Bool) -> (Project, Bool) {
+        guard isPreview else { return (fallbackProject, fallbackBypass) }
+        lock.lock()
+        let p = latestProject ?? fallbackProject
+        let b = latestBypassEffects
+        lock.unlock()
+        return (p, b)
+    }
+}
+
 // MARK: - Custom Video Composition Instruction
 
 public final class AuracutCompositionInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
@@ -17,6 +46,7 @@ public final class AuracutCompositionInstruction: NSObject, AVVideoCompositionIn
     public let trackIDToClip: [CMPersistentTrackID: Clip]
     public let renderSize: CGSize
     public let bypassEffects: Bool
+    public let isPreview: Bool
 
     public init(
         timeRange: CMTimeRange,
@@ -24,7 +54,8 @@ public final class AuracutCompositionInstruction: NSObject, AVVideoCompositionIn
         project: Project,
         trackIDToClip: [CMPersistentTrackID: Clip],
         renderSize: CGSize,
-        bypassEffects: Bool = false
+        bypassEffects: Bool = false,
+        isPreview: Bool = false
     ) {
         self.timeRange = timeRange
         self.requiredSourceTrackIDs = requiredSourceTrackIDs.map { NSNumber(value: $0) }
@@ -32,6 +63,7 @@ public final class AuracutCompositionInstruction: NSObject, AVVideoCompositionIn
         self.trackIDToClip = trackIDToClip
         self.renderSize = renderSize
         self.bypassEffects = bypassEffects
+        self.isPreview = isPreview
         super.init()
     }
 }
@@ -43,6 +75,9 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
     private var renderContext: AVVideoCompositionRenderContext?
     private let renderEngine = MetalRenderEngine.shared
     private var imageCache: [String: CIImage] = [:]
+    private var frameCounter: Int = 0
+    private var lastPersonMask: CIImage?
+    private var lastFacePoint: CGPoint?
 
     private func cachedCIImage(for clip: Clip, projectId: UUID) -> CIImage? {
         guard let relPath = clip.activeMediaPath else { return nil }
@@ -91,19 +126,34 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
             let compositionTime = CMTimeGetSeconds(asyncVideoCompositionRequest.compositionTime)
             let renderSize = instruction.renderSize
             let extent = CGRect(origin: .zero, size: renderSize)
+            self.frameCounter &+= 1
+
+            // Read latest live project state for zero-rebuild real-time preview!
+            let (liveProject, bypass) = LiveRenderState.shared.snapshot(
+                fallbackProject: instruction.project,
+                fallbackBypass: instruction.bypassEffects,
+                isPreview: instruction.isPreview
+            )
+
+            // Build quick lookup from clip ID -> latest live Clip parameters
+            var liveClipByID: [UUID: Clip] = [:]
+            for track in liveProject.tracks {
+                for c in track.clips { liveClipByID[c.id] = c }
+            }
 
             // Collect active source frames by trackID
             var primaryFrames: [(Clip, CIImage)] = []
             var overlayFrames: [(Clip, CIImage)] = []
 
-            for (trackID, clip) in instruction.trackIDToClip {
+            for (trackID, origClip) in instruction.trackIDToClip {
+                let clip = liveClipByID[origClip.id] ?? origClip
                 guard compositionTime >= clip.timelineStartTime - 0.02,
                       compositionTime <= clip.timelineEndTime + 0.02,
                       let pixelBuffer = asyncVideoCompositionRequest.sourceFrame(byTrackID: trackID) else {
                     continue
                 }
                 let rawCI = CIImage(cvPixelBuffer: pixelBuffer)
-                if instruction.project.tracks.first(where: { $0.kind == .primaryVideo })?.clips.contains(where: { $0.id == clip.id }) == true {
+                if liveProject.tracks.first(where: { $0.kind == .primaryVideo })?.clips.contains(where: { $0.id == clip.id }) == true {
                     primaryFrames.append((clip, rawCI))
                 } else {
                     overlayFrames.append((clip, rawCI))
@@ -111,9 +161,9 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
             }
 
             // Also include active static photo / freeze-frame clips on primary and overlay tracks
-            for track in instruction.project.tracks where !track.isHidden && (track.kind == .primaryVideo || track.kind == .overlay) {
+            for track in liveProject.tracks where !track.isHidden && (track.kind == .primaryVideo || track.kind == .overlay) {
                 for clip in track.clips where clip.type == .image && compositionTime >= clip.timelineStartTime - 0.02 && compositionTime <= clip.timelineEndTime + 0.02 {
-                    if let imgCI = self.cachedCIImage(for: clip, projectId: instruction.project.id) {
+                    if let imgCI = self.cachedCIImage(for: clip, projectId: liveProject.id) {
                         if track.kind == .primaryVideo {
                             primaryFrames.append((clip, imgCI))
                         } else {
@@ -125,14 +175,15 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
 
             // 1. Background canvas (solid, gradient, or Gaussian-blurred video)
             var canvas = self.renderEngine.renderBackground(
-                instruction.project.canvasBackground,
+                liveProject.canvasBackground,
                 renderSize: renderSize,
                 primaryVideoImage: primaryFrames.first?.1
             )
 
             // 2. Primary video storyline (with Metal transition if two clips overlap)
             primaryFrames.sort { $0.0.timelineStartTime < $1.0.timelineStartTime }
-            let bypass = instruction.bypassEffects
+            let runVisionThisFrame = (!instruction.isPreview) || (self.frameCounter % 3 == 0)
+
             if primaryFrames.count >= 2 {
                 let (clipA, imgA) = primaryFrames[0]
                 let (clipB, imgB) = primaryFrames[1]
@@ -159,7 +210,10 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
             } else if let (clip, img) = primaryFrames.first {
                 var personMask: CIImage?
                 if !bypass && clip.aiBackgroundRemoval {
-                    personMask = VisionCutoutService.shared.segmentPersonSync(from: img)
+                    if runVisionThisFrame || self.lastPersonMask == nil {
+                        self.lastPersonMask = VisionCutoutService.shared.segmentPersonSync(from: img)
+                    }
+                    personMask = self.lastPersonMask
                 }
                 let processed = self.renderEngine.processClipImage(
                     img,
@@ -176,7 +230,10 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
             for (clip, img) in overlayFrames {
                 var personMask: CIImage?
                 if !bypass && clip.aiBackgroundRemoval {
-                    personMask = VisionCutoutService.shared.segmentPersonSync(from: img)
+                    if runVisionThisFrame || self.lastPersonMask == nil {
+                        self.lastPersonMask = VisionCutoutService.shared.segmentPersonSync(from: img)
+                    }
+                    personMask = self.lastPersonMask
                 }
                 let processed = self.renderEngine.processClipImage(
                     img,
@@ -191,7 +248,7 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
 
             // 4. Global Adjustment Layers
             if !bypass {
-                for track in instruction.project.tracks where track.kind == .adjustment && !track.isHidden {
+                for track in liveProject.tracks where track.kind == .adjustment && !track.isHidden {
                     for clip in track.clips where compositionTime >= clip.timelineStartTime && compositionTime <= clip.timelineEndTime {
                         canvas = self.renderEngine.applyAdjustmentLayer(to: canvas, clip: clip, timelineTime: compositionTime)
                     }
@@ -199,20 +256,21 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
             }
 
             // 5. Text, Karaoke Captions & Face-Tracked Stickers
-            var cachedFacePoint: CGPoint?
             var didDetectFace = false
-            for track in instruction.project.tracks where track.kind == .text && !track.isHidden {
+            for track in liveProject.tracks where track.kind == .text && !track.isHidden {
                 for clip in track.clips where compositionTime >= clip.timelineStartTime && compositionTime <= clip.timelineEndTime {
                     if clip.type == .sticker {
                         if clip.faceTracked && !didDetectFace, let primaryImg = primaryFrames.first?.1 {
-                            cachedFacePoint = VisionCutoutService.shared.detectPrimaryFaceSync(in: primaryImg)
+                            if runVisionThisFrame || self.lastFacePoint == nil {
+                                self.lastFacePoint = VisionCutoutService.shared.detectPrimaryFaceSync(in: primaryImg)
+                            }
                             didDetectFace = true
                         }
                         if let stickerCI = self.renderEngine.renderStickerClip(
                             clip,
                             timelineTime: compositionTime,
                             renderSize: renderSize,
-                            trackedFaceCenter: cachedFacePoint
+                            trackedFaceCenter: self.lastFacePoint
                         ) {
                             canvas = self.renderEngine.composite(foreground: stickerCI, over: canvas, blendMode: .normal)
                         }
@@ -254,7 +312,8 @@ public actor CompositionEngine {
         for project: Project,
         baseHeight: Int = 1080,
         frameRate: Int? = nil,
-        bypassEffects: Bool = false
+        bypassEffects: Bool = false,
+        isPreview: Bool = false
     ) async throws -> BuiltComposition {
         let composition = AVMutableComposition()
         let fps = frameRate ?? project.frameRate
@@ -387,7 +446,8 @@ public actor CompositionEngine {
             project: project,
             trackIDToClip: trackIDToClip,
             renderSize: renderSize,
-            bypassEffects: bypassEffects
+            bypassEffects: bypassEffects,
+            isPreview: isPreview
         )
         videoComposition.instructions = [instruction]
 

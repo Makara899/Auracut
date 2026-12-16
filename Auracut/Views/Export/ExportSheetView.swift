@@ -5,7 +5,6 @@ public struct ExportSheetView: View {
     @ObservedObject private var exportManager = ExportManager.shared
     @Environment(\.dismiss) private var dismiss
 
-    @State private var settings = ExportSettings()
     @State private var savedToPhotos: Bool = false
     @State private var saveErrorMessage: String?
 
@@ -46,6 +45,7 @@ public struct ExportSheetView: View {
     }
 
     private func settingsCard(project: Project) -> some View {
+        let settings = appState.quickExportSettings
         let estBytes = settings.estimatedFileSizeBytes(durationSeconds: project.duration)
         let estText = ByteCountFormatter.string(fromByteCount: estBytes, countStyle: .file)
         let mbps = settings.bitrate.bitsPerSecond(for: settings.resolution) / 1_000_000
@@ -55,7 +55,7 @@ public struct ExportSheetView: View {
                 Text("Resolution")
                     .font(.caption.bold())
                     .foregroundStyle(AuracutTheme.textSecondary)
-                Picker("Resolution", selection: $settings.resolution) {
+                Picker("Resolution", selection: $appState.quickExportSettings.resolution) {
                     ForEach(ExportResolution.allCases) { res in
                         Text(res.rawValue).tag(res)
                     }
@@ -67,7 +67,7 @@ public struct ExportSheetView: View {
                 Text("Frame Rate")
                     .font(.caption.bold())
                     .foregroundStyle(AuracutTheme.textSecondary)
-                Picker("Frame Rate", selection: $settings.frameRate) {
+                Picker("Frame Rate", selection: $appState.quickExportSettings.frameRate) {
                     ForEach(ExportFrameRate.allCases) { fps in
                         Text(fps.label).tag(fps)
                     }
@@ -79,7 +79,7 @@ public struct ExportSheetView: View {
                 Text("Bitrate (\(mbps) Mbps)")
                     .font(.caption.bold())
                     .foregroundStyle(AuracutTheme.textSecondary)
-                Picker("Bitrate", selection: $settings.bitrate) {
+                Picker("Bitrate", selection: $appState.quickExportSettings.bitrate) {
                     ForEach(ExportBitrateQuality.allCases) { q in
                         Text(q.rawValue).tag(q)
                     }
@@ -87,7 +87,7 @@ public struct ExportSheetView: View {
                 .pickerStyle(.segmented)
             }
 
-            Toggle("HEVC (H.265) Hardware Codec", isOn: $settings.useHEVC)
+            Toggle("HEVC (H.265) Hardware Codec", isOn: $appState.quickExportSettings.useHEVC)
                 .tint(AuracutTheme.accentCyan)
 
             HStack {
@@ -108,6 +108,7 @@ public struct ExportSheetView: View {
     private func statusSection(project: Project) -> some View {
         switch exportManager.state {
         case .idle:
+            let settings = appState.quickExportSettings
             Button {
                 savedToPhotos = false
                 saveErrorMessage = nil
@@ -196,7 +197,7 @@ public struct ExportSheetView: View {
                     .foregroundStyle(AuracutTheme.textSecondary)
                     .multilineTextAlignment(.center)
                 Button("Try Again") {
-                    exportManager.startExport(project: project, settings: settings)
+                    exportManager.startExport(project: project, settings: appState.quickExportSettings)
                 }
                 .font(.subheadline.bold())
                 .foregroundStyle(.black)

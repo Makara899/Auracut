@@ -206,7 +206,7 @@ private struct VideoClipTile: View {
         }
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(isSelected ? AuracutTheme.accentCyan : Color.white.opacity(0.16), lineWidth: isSelected ? 2.5 : 1)
+                .stroke(isSelected ? Color.white : Color.white.opacity(0.16), lineWidth: isSelected ? 2.5 : 1)
         )
         .onTapGesture(perform: onSelect)
         .simultaneousGesture(
@@ -224,29 +224,29 @@ private struct VideoClipTile: View {
                     }
                 }
         )
-        .task(id: "\(clip.activeMediaPath ?? "")_\(Int(width / 40))") {
+        .task(id: "\(clip.activeMediaPath ?? "")_\(Int(width / 50))") {
             guard let url = ProjectPersistenceManager.shared.resolveMediaURL(relativePath: clip.activeMediaPath, projectId: projectId) else {
                 return
             }
-            let tileCount = max(1, min(14, Int((width / 46.0).rounded(.up))))
+            let tileCount = max(1, min(8, Int((width / 52.0).rounded(.up))))
             filmstrip = await ThumbnailCache.shared.filmstrip(
                 for: url,
                 startTime: clip.sourceStartTime,
                 duration: clip.sourceTrimDuration,
                 count: tileCount,
-                targetWidth: 96
+                targetWidth: 72
             )
         }
     }
 
     private func trimHandle(isLeft: Bool) -> some View {
         RoundedRectangle(cornerRadius: 5)
-            .fill(AuracutTheme.accentCyan)
-            .frame(width: 16, height: 60)
+            .fill(Color.white)
+            .frame(width: 18, height: 60)
             .overlay(
-                Capsule()
-                    .fill(.black)
-                    .frame(width: 3, height: 22)
+                Image(systemName: isLeft ? "chevron.compact.left" : "chevron.compact.right")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(.black)
             )
     }
 

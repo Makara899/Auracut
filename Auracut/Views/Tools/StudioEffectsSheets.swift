@@ -75,7 +75,7 @@ public struct FiltersAndCutoutSheet: View {
                         .font(.caption.bold())
                     Slider(value: Binding(
                         get: { clip.videoFXIntensity },
-                        set: { val in appState.mutateSelectedClip(recordUndo: false) { $0.videoFXIntensity = val } }
+                        set: { val in appState.mutateSelectedClipVisual { $0.videoFXIntensity = val } }
                     ), in: 0.05...1.0)
                     .tint(AuracutTheme.accentCyan)
                 }
@@ -129,7 +129,7 @@ public struct FiltersAndCutoutSheet: View {
                         .font(.caption.bold())
                     Slider(value: Binding(
                         get: { clip.filterIntensity },
-                        set: { val in appState.mutateSelectedClip(recordUndo: false) { $0.filterIntensity = val } }
+                        set: { val in appState.mutateSelectedClipVisual { $0.filterIntensity = val } }
                     ), in: 0...1)
                     .tint(AuracutTheme.accentCyan)
                 }
@@ -260,7 +260,7 @@ public struct FiltersAndCutoutSheet: View {
                 Text("Opacity (\(Int(clip.transform.opacity * 100))%)").font(.caption.bold())
                 Slider(value: Binding(
                     get: { clip.transform.opacity },
-                    set: { v in appState.mutateSelectedClip(recordUndo: false) { $0.transform.opacity = v } }
+                    set: { v in appState.mutateSelectedClipVisual { $0.transform.opacity = v } }
                 ), in: 0...1).tint(AuracutTheme.accentCyan)
             }
             .padding(14)

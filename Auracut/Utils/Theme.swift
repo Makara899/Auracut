@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// Auracut dark-mode studio color palette and styling constants.
+/// Authentic CapCut-inspired pure OLED black studio palette.
 public enum AuracutTheme {
-    public static let background = Color(hex: 0x0D0D0F)
-    public static let surface = Color(hex: 0x1A1A1E)
-    public static let surfaceElevated = Color(hex: 0x242429)
-    public static let border = Color.white.opacity(0.08)
-    public static let accentCyan = Color(hex: 0x00E5FF)
+    public static let background = Color(hex: 0x000000)
+    public static let surface = Color(hex: 0x121214)
+    public static let surfaceElevated = Color(hex: 0x1E1E22)
+    public static let border = Color.white.opacity(0.09)
+    public static let accentCyan = Color(hex: 0x00F0FF)
     public static let accentCoral = Color(hex: 0xFF2A5F)
     public static let beatYellow = Color(hex: 0xFFD60A)
     public static let textPrimary = Color.white
-    public static let textSecondary = Color.white.opacity(0.62)
+    public static let textSecondary = Color.white.opacity(0.65)
     public static let textMuted = Color.white.opacity(0.38)
 }
 

@@ -75,6 +75,10 @@ public final class MetalRenderEngine: @unchecked Sendable {
     private var videoFXPipeline: MTLComputePipelineState?
     private let colorSpace = CGColorSpaceCreateDeviceRGB()
 
+    // Cached text/sticker rasterizations to avoid re-drawing UIKit graphics on every video frame
+    private var overlayRasterCache: [String: CIImage] = [:]
+    private let cacheLock = NSLock()
+
     private init() {
         let mtlDevice = MTLCreateSystemDefaultDevice()
         self.device = mtlDevice
@@ -196,15 +200,14 @@ public final class MetalRenderEngine: @unchecked Sendable {
                 image = applyChromaKeyMetal(image: image, settings: clip.chromaKey)
             }
 
-            // 3. Apply Color Grading & 3D LUT / Preset via Metal kernel
+            // 3. Apply Color Grading & 3D LUT / Preset via zero-copy CoreImage graph (NO GPU stalls on iPhone 11!)
             let preset = FilterPreset.preset(withId: clip.filterPresetId)
             if !clip.colorGrading.isNeutral || preset != nil {
-                image = applyColorGradingMetal(
+                image = applyColorGradingFast(
                     image: image,
                     grading: clip.colorGrading,
                     preset: preset,
-                    filterIntensity: clip.filterIntensity,
-                    time: Float(timelineTime)
+                    filterIntensity: clip.filterIntensity
                 )
             }
 
@@ -253,12 +256,11 @@ public final class MetalRenderEngine: @unchecked Sendable {
         var result = image
         let preset = FilterPreset.preset(withId: clip.filterPresetId)
         if !clip.colorGrading.isNeutral || preset != nil {
-            result = applyColorGradingMetal(
+            result = applyColorGradingFast(
                 image: result,
                 grading: clip.colorGrading,
                 preset: preset,
-                filterIntensity: clip.filterIntensity,
-                time: Float(timelineTime)
+                filterIntensity: clip.filterIntensity
             )
         }
         if clip.videoFX != .none {
@@ -526,6 +528,72 @@ public final class MetalRenderEngine: @unchecked Sendable {
         }
         eval = applyClipAnimations(to: eval, clip: clip, timelineTime: timelineTime)
         return applyTransform(image: ci, transform: eval, renderSize: renderSize)
+    }
+
+    /// Zero-copy fused CoreImage color grading pipeline (runs as 1 single GPU pass with zero `waitUntilCompleted` stalls).
+    private func applyColorGradingFast(
+        image: CIImage,
+        grading: ColorGradingParameters,
+        preset: FilterPreset?,
+        filterIntensity: Double
+    ) -> CIImage {
+        let extent = image.extent
+        let pGrade = preset?.grading ?? .neutral
+        let w = preset != nil ? filterIntensity : 0.0
+
+        let brightness = grading.brightness + pGrade.brightness * w
+        let contrast = grading.contrast * (1.0 + (pGrade.contrast - 1.0) * w)
+        let saturation = grading.saturation * (1.0 + (pGrade.saturation - 1.0) * w)
+        let exposure = grading.exposure + pGrade.exposure * w
+        let highlights = grading.highlights + pGrade.highlights * w
+        let shadows = grading.shadows + pGrade.shadows * w
+        let temperature = grading.temperature + pGrade.temperature * w
+        let tint = grading.tint + pGrade.tint * w
+        let vignette = min(1.0, grading.vignette + pGrade.vignette * w)
+
+        var out = image
+
+        if abs(exposure) > 0.01 {
+            let f = CIFilter.exposureAdjust()
+            f.inputImage = out
+            f.ev = Float(exposure)
+            if let res = f.outputImage { out = res }
+        }
+
+        if abs(brightness) > 0.005 || abs(contrast - 1.0) > 0.005 || abs(saturation - 1.0) > 0.005 {
+            let f = CIFilter.colorControls()
+            f.inputImage = out
+            f.brightness = Float(brightness * 0.5)
+            f.contrast = Float(contrast)
+            f.saturation = Float(saturation)
+            if let res = f.outputImage { out = res }
+        }
+
+        if abs(highlights) > 0.01 || abs(shadows) > 0.01 {
+            let f = CIFilter.highlightShadowAdjust()
+            f.inputImage = out
+            f.highlightAmount = Float(1.0 - max(0.0, -highlights))
+            f.shadowAmount = Float(shadows)
+            if let res = f.outputImage { out = res }
+        }
+
+        if abs(temperature) > 0.01 || abs(tint) > 0.01 {
+            let f = CIFilter.temperatureAndTint()
+            f.inputImage = out
+            f.neutral = CIVector(x: CGFloat(6500.0 - temperature * 2600.0), y: CGFloat(tint * 80.0))
+            f.targetNeutral = CIVector(x: 6500, y: 0)
+            if let res = f.outputImage { out = res }
+        }
+
+        if vignette > 0.01 {
+            let f = CIFilter.vignette()
+            f.inputImage = out
+            f.intensity = Float(vignette * 2.0)
+            f.radius = Float(1.2)
+            if let res = f.outputImage { out = res }
+        }
+
+        return out.cropped(to: extent)
     }
 
     private func drawCurvedText(

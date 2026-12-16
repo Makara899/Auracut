@@ -31,7 +31,7 @@ public actor ThumbnailCache {
     private var head: Node?
     private var tail: Node?
     private var currentBytes: Int = 0
-    private let maxBytes: Int = 48 * 1024 * 1024 // 48 MB cap for 4K timelines
+    private let maxBytes: Int = 24 * 1024 * 1024 // 24 MB cap (safe for iPhone 11 4GB RAM)
     private var inFlightTasks: [CacheKey: Task<UIImage?, Never>] = [:]
 
     public init() {
@@ -72,32 +72,30 @@ public actor ThumbnailCache {
         return image
     }
 
-    /// Generates an array of evenly-spaced filmstrip thumbnails for a clip using a bounded `TaskGroup`.
+    /// Generates evenly-spaced filmstrip thumbnails with bounded concurrency (max 2 hardware decoders at once)
+    /// so iPhone 11 VideoToolbox never stalls or freezes on 4K clips.
     public func filmstrip(
         for url: URL,
         startTime: Double,
         duration: Double,
         count: Int,
-        targetWidth: CGFloat = 100
+        targetWidth: CGFloat = 72
     ) async -> [UIImage] {
         guard count > 0, duration > 0 else { return [] }
-        let step = duration / Double(count)
+        let cappedCount = min(count, 10)
+        let step = duration / Double(cappedCount)
+        var results: [UIImage] = []
+        results.reserveCapacity(cappedCount)
 
-        return await withTaskGroup(of: (Int, UIImage?).self) { group in
-            for idx in 0..<count {
-                let sampleTime = startTime + (Double(idx) + 0.5) * step
-                group.addTask {
-                    let img = await self.thumbnail(for: url, at: sampleTime, targetWidth: targetWidth)
-                    return (idx, img)
-                }
+        // Sequential / low-concurrency decode keeps iPhone 11 UI at 60fps
+        for idx in 0..<cappedCount {
+            if Task.isCancelled { break }
+            let sampleTime = startTime + (Double(idx) + 0.5) * step
+            if let img = await self.thumbnail(for: url, at: sampleTime, targetWidth: targetWidth) {
+                results.append(img)
             }
-
-            var results = Array<UIImage?>(repeating: nil, count: count)
-            for await (idx, img) in group {
-                results[idx] = img
-            }
-            return results.compactMap { $0 }
         }
+        return results
     }
 
     public func purgeAll() {
