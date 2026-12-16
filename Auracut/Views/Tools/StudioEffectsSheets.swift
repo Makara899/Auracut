@@ -798,3 +798,142 @@ public struct CaptionLanguageSheet: View {
         .presentationDetents([.medium])
     }
 }
+
+// MARK: - CapCut Crop & Transform Live Editor
+
+public struct CropEditorSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            AuracutTheme.background.ignoresSafeArea()
+            if let clip = appState.selectedClip {
+                ScrollView {
+                    VStack(spacing: 14) {
+                        // Quick Aspect Crop Presets
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                cropPresetButton("Original", crop: .none)
+                                cropPresetButton("1:1 Square", crop: ClipCropRect(left: 0.12, right: 0.12, top: 0.12, bottom: 0.12))
+                                cropPresetButton("Zoom 1.2x", crop: ClipCropRect(left: 0.08, right: 0.08, top: 0.08, bottom: 0.08))
+                                cropPresetButton("Cinema 2.35", crop: ClipCropRect(left: 0.0, right: 0.0, top: 0.18, bottom: 0.18))
+                                cropPresetButton("Vertical Cut", crop: ClipCropRect(left: 0.22, right: 0.22, top: 0.0, bottom: 0.0))
+                            }
+                        }
+
+                        // Quick Flip & Rotate Row
+                        HStack(spacing: 10) {
+                            Button {
+                                appState.flipSelectedClipHorizontal()
+                            } label: {
+                                Label("Mirror", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            Button {
+                                appState.flipSelectedClipVertical()
+                            } label: {
+                                Label("Flip V", systemImage: "arrow.up.and.down.righttriangle.up.righttriangle.down")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            Button {
+                                appState.rotateSelectedClip90()
+                            } label: {
+                                Label("90°", systemImage: "rotate.right")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            Button {
+                                appState.mutateSelectedClipVisual {
+                                    $0.crop = .none
+                                    $0.transform.rotation = 0
+                                    $0.transform.flipHorizontal = false
+                                    $0.transform.flipVertical = false
+                                }
+                                HapticManager.shared.clipAction()
+                            } label: {
+                                Text("Reset")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(AuracutTheme.accentCoral)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+
+                        // Edge Crop Sliders (Zero-rebuild live preview!)
+                        VStack(spacing: 10) {
+                            cropSlider("Top", value: clip.crop.top) { v in
+                                appState.mutateSelectedClipVisual { $0.crop.top = v }
+                            }
+                            cropSlider("Bottom", value: clip.crop.bottom) { v in
+                                appState.mutateSelectedClipVisual { $0.crop.bottom = v }
+                            }
+                            cropSlider("Left", value: clip.crop.left) { v in
+                                appState.mutateSelectedClipVisual { $0.crop.left = v }
+                            }
+                            cropSlider("Right", value: clip.crop.right) { v in
+                                appState.mutateSelectedClipVisual { $0.crop.right = v }
+                            }
+                            HStack {
+                                Text("Straighten (\(Int(clip.transform.rotation))°)")
+                                    .font(.caption.bold())
+                                    .frame(width: 110, alignment: .leading)
+                                Slider(value: Binding(
+                                    get: { clip.transform.rotation },
+                                    set: { v in appState.mutateSelectedClipVisual { $0.transform.rotation = v } }
+                                ), in: -45...45)
+                                .tint(AuracutTheme.accentCyan)
+                            }
+                        }
+                        .padding(14)
+                        .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .padding(14)
+                }
+            } else {
+                Text("Select a video or photo clip to crop.")
+                    .foregroundStyle(AuracutTheme.textSecondary)
+            }
+        }
+    }
+
+    private func cropPresetButton(_ title: String, crop: ClipCropRect) -> some View {
+        Button(title) {
+            appState.mutateSelectedClipVisual { $0.crop = crop }
+            HapticManager.shared.snapTick()
+        }
+        .font(.caption.bold())
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(AuracutTheme.surfaceElevated, in: Capsule())
+    }
+
+    private func cropSlider(_ label: String, value: Double, onChange: @escaping (Double) -> Void) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption.bold())
+                .frame(width: 60, alignment: .leading)
+            Slider(value: Binding(get: { value }, set: onChange), in: 0...0.45)
+                .tint(AuracutTheme.accentCyan)
+            Text("\(Int(value * 100))%")
+                .font(.caption.monospaced())
+                .foregroundStyle(AuracutTheme.accentCyan)
+                .frame(width: 38, alignment: .trailing)
+        }
+    }
+}

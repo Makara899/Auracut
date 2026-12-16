@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Direct-manipulation CapCut canvas overlay:
-/// - Zero-rebuild smooth pinch-to-scale, two-finger rotate, and drag-to-reposition (`mutateSelectedClipVisual`)
-/// - CapCut white selection frame with corner Delete (`✕`) and Duplicate buttons for Text / Sticker / Overlay
-/// - Double-tap Text directly on the preview canvas to edit it!
+/// Clean direct-manipulation CapCut canvas overlay:
+/// - ZERO ugly dashed box on main videos!
+/// - Clean subtle solid frame ONLY on floating Text / Sticker / Overlay layers while paused & selected
+/// - Smooth pinch-to-scale, rotate, and drag-to-reposition using zero-rebuild `mutateSelectedClipVisual`
+/// - Double-tap Text directly on the preview to edit it!
 public struct GestureOverlayView: View {
     @EnvironmentObject private var appState: AppState
     let canvasSize: CGSize
@@ -20,7 +21,7 @@ public struct GestureOverlayView: View {
 
     public var body: some View {
         ZStack {
-            // Center alignment snap guidelines
+            // Center alignment snap guidelines (only visible while actively dragging)
             if snappedCenterX {
                 Rectangle()
                     .fill(AuracutTheme.accentCyan.opacity(0.85))
@@ -32,57 +33,46 @@ public struct GestureOverlayView: View {
                     .frame(width: canvasSize.width, height: 1)
             }
 
-            if let clip = appState.selectedClip,
-               clip.type != .audio && clip.type != .adjustment {
+            // Show selection frame ONLY on Text / Sticker clips while paused — NEVER on main video!
+            if !appState.isPlaying,
+               let clip = appState.selectedClip,
+               (clip.type == .text || clip.type == .sticker) {
                 let eval = clip.evaluatedTransform(at: appState.currentTime)
-                let boxW = min(max(76, canvasSize.width * 0.62 * CGFloat(eval.scale)), canvasSize.width * 1.15)
-                let boxH = min(max(50, canvasSize.height * 0.38 * CGFloat(eval.scale)), canvasSize.height * 1.15)
+                let boxW = min(max(90, canvasSize.width * 0.56 * CGFloat(eval.scale)), canvasSize.width * 0.92)
+                let boxH = min(max(46, canvasSize.height * 0.18 * CGFloat(eval.scale)), canvasSize.height * 0.6)
                 let offsetX = CGFloat(eval.positionX) * canvasSize.width * 0.5
                 let offsetY = CGFloat(eval.positionY) * canvasSize.height * 0.5
-                let isFloatingLayer = (clip.type == .text || clip.type == .sticker || clip.type == .image)
 
                 ZStack {
                     RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                        .stroke(Color.white.opacity(0.85), lineWidth: 1.5)
                         .frame(width: boxW, height: boxH)
 
-                    if isFloatingLayer {
-                        // Top-left Delete (✕) handle
-                        Button {
-                            appState.deleteSelectedClip()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .black))
-                                .foregroundStyle(.black)
-                                .frame(width: 22, height: 22)
-                                .background(Color.white, in: Circle())
-                                .shadow(radius: 2)
-                        }
-                        .offset(x: -boxW * 0.5, y: -boxH * 0.5)
+                    // Top-left Delete (✕) handle
+                    Button {
+                        appState.deleteSelectedClip()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .black))
+                            .foregroundStyle(.black)
+                            .frame(width: 22, height: 22)
+                            .background(Color.white, in: Circle())
+                            .shadow(radius: 2)
+                    }
+                    .offset(x: -boxW * 0.5, y: -boxH * 0.5)
 
-                        // Top-right Duplicate handle
-                        Button {
-                            appState.duplicateSelectedClip()
-                        } label: {
-                            Image(systemName: "plus.square.on.square")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.black)
-                                .frame(width: 22, height: 22)
-                                .background(Color.white, in: Circle())
-                                .shadow(radius: 2)
-                        }
-                        .offset(x: boxW * 0.5, y: -boxH * 0.5)
-
-                        // Bottom-right Scale/Rotate indicator badge
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    // Top-right Duplicate handle
+                    Button {
+                        appState.duplicateSelectedClip()
+                    } label: {
+                        Image(systemName: "plus.square.on.square")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(.black)
                             .frame(width: 22, height: 22)
                             .background(Color.white, in: Circle())
                             .shadow(radius: 2)
-                            .offset(x: boxW * 0.5, y: boxH * 0.5)
-                            .allowsHitTesting(false)
                     }
+                    .offset(x: boxW * 0.5, y: -boxH * 0.5)
                 }
                 .rotationEffect(.degrees(eval.rotation))
                 .offset(x: offsetX, y: offsetY)
@@ -111,7 +101,6 @@ public struct GestureOverlayView: View {
                 var nextX = Double(start.x) + Double(value.translation.width / (canvasSize.width * 0.5))
                 var nextY = Double(start.y) + Double(value.translation.height / (canvasSize.height * 0.5))
 
-                // Magnetic snap to canvas center
                 if abs(nextX) < 0.04 {
                     if !snappedCenterX { HapticManager.shared.snapTick() }
                     snappedCenterX = true

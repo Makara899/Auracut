@@ -78,6 +78,19 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
     private var frameCounter: Int = 0
     private var lastPersonMask: CIImage?
     private var lastFacePoint: CGPoint?
+    private var shouldCancelRequests: Bool = false
+    private let cancelLock = NSLock()
+
+    public func cancelAllPendingVideoCompositionRequests() {
+        cancelLock.lock()
+        shouldCancelRequests = true
+        cancelLock.unlock()
+        renderQueue.async { [weak self] in
+            self?.cancelLock.lock()
+            self?.shouldCancelRequests = false
+            self?.cancelLock.unlock()
+        }
+    }
 
     private func cachedCIImage(for clip: Clip, projectId: UUID) -> CIImage? {
         guard let relPath = clip.activeMediaPath else { return nil }
@@ -114,6 +127,13 @@ public final class AuracutVideoCompositor: NSObject, AVVideoCompositing, @unchec
     public func startRequest(_ asyncVideoCompositionRequest: AVAsynchronousVideoCompositionRequest) {
         renderQueue.async { [weak self] in
             guard let self else {
+                asyncVideoCompositionRequest.finishCancelledRequest()
+                return
+            }
+            self.cancelLock.lock()
+            let cancelled = self.shouldCancelRequests
+            self.cancelLock.unlock()
+            if cancelled {
                 asyncVideoCompositionRequest.finishCancelledRequest()
                 return
             }
@@ -298,6 +318,8 @@ public struct BuiltComposition: @unchecked Sendable {
     public let videoComposition: AVMutableVideoComposition
     public let audioMix: AVMutableAudioMix
     public let duration: Double
+    /// True when preview can bypass the custom compositor and use Apple's direct hardware `AVPlayerLayer` fast-path!
+    public let canUseHardwarePassthrough: Bool
 }
 
 // MARK: - CompositionEngine
@@ -454,12 +476,44 @@ public actor CompositionEngine {
         let audioMix = AVMutableAudioMix()
         audioMix.inputParameters = audioInputParams
 
+        let passthrough = isPreview && Self.canUseHardwarePassthrough(project: project, bypassEffects: bypassEffects)
+
         return BuiltComposition(
             composition: composition,
             videoComposition: videoComposition,
             audioMix: audioMix,
-            duration: totalDuration
+            duration: totalDuration,
+            canUseHardwarePassthrough: passthrough
         )
+    }
+
+    /// Returns `true` when the project has no active visual effects/overlays/text/photos/custom canvas,
+    /// allowing `AVPlayerLayer` to decode & display directly via iOS VideoToolbox hardware at ~2% CPU!
+    public static func canUseHardwarePassthrough(project: Project, bypassEffects: Bool) -> Bool {
+        if project.canvasBackground.style != .solidColor { return false }
+        for track in project.tracks where !track.isHidden {
+            switch track.kind {
+            case .overlay, .text, .adjustment:
+                if !track.clips.isEmpty { return false }
+            case .audio:
+                continue
+            case .primaryVideo:
+                for clip in track.clips {
+                    if clip.type != .video { return false }
+                    if !bypassEffects {
+                        if !clip.colorGrading.isNeutral { return false }
+                        if clip.filterPresetId != nil { return false }
+                        if clip.videoFX != .none { return false }
+                        if clip.aiBackgroundRemoval || clip.chromaKey.enabled { return false }
+                        if clip.mask.shape != .none { return false }
+                        if clip.transitionOut != nil { return false }
+                        if clip.animationIn != .none || clip.animationOut != .none { return false }
+                    }
+                    if clip.transform != .identity || !clip.crop.isNone || !clip.keyframes.isEmpty { return false }
+                }
+            }
+        }
+        return true
     }
 
     /// Applies constant speed or true piecewise speed ramping along the Bezier speed curve.

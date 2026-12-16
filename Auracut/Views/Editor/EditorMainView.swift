@@ -418,6 +418,7 @@ public struct EditorMainView: View {
         case .filtersAndEffects: return "Filters, Video FX, Cutout & Mask"
         case .animations: return "Clip Animations"
         case .transitions: return "Metal Transitions"
+        case .crop: return "Crop, Mirror & Rotate"
         default: return "Studio Tool"
         }
     }
@@ -575,6 +576,9 @@ public struct EditorMainView: View {
                         }
                         dockButton("Color", icon: "slider.horizontal.3") {
                             inlineLiveDrawer = .colorGrading
+                        }
+                        dockButton("Crop", icon: "crop") {
+                            inlineLiveDrawer = .crop
                         }
                         dockButton("Replace", icon: "arrow.triangle.2.circlepath") {
                             showingReplacePicker = true
@@ -746,6 +750,8 @@ public struct EditorMainView: View {
             StickerPickerSheet()
         case .captionLanguage:
             CaptionLanguageSheet()
+        case .crop:
+            CropEditorSheet()
         case .audioTools:
             AudioToolsSheet(
                 onImportSongFromPhotos: { showingSongFromPhotosPicker = true },

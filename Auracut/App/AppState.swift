@@ -12,6 +12,7 @@ public enum EditorToolSheet: String, Identifiable {
     case animations
     case stickers
     case captionLanguage
+    case crop
     case audioTools
     case canvasAspect
     case transitions
@@ -52,6 +53,9 @@ public final class AppState: ObservableObject {
     nonisolated(unsafe) private var timeObserverToken: Any?
     private var isSeeking: Bool = false
     private var pendingSeekTime: Double?
+    private var pendingSeekExact: Bool = false
+    private var lastSeekDispatchTime: CFAbsoluteTime = 0
+    private var isUsingHardwarePassthrough: Bool = false
     private var autoSaveTask: Task<Void, Never>?
     private var rebuildTask: Task<Void, Never>?
 
@@ -277,7 +281,9 @@ public final class AppState: ObservableObject {
         recordUndo: Bool = false,
         _ mutation: (inout Clip) -> Void
     ) {
-        mutateSelectedClip(recordUndo: recordUndo, rebuildComposition: false, mutation)
+        // If we were in hardware passthrough mode (no compositor attached), attach the compositor once now!
+        let needsAttach = isUsingHardwarePassthrough
+        mutateSelectedClip(recordUndo: recordUndo, rebuildComposition: needsAttach, mutation)
     }
 
     private func refreshCurrentPreviewFrame() {
@@ -379,13 +385,16 @@ public final class AppState: ObservableObject {
             LiveRenderState.shared.update(project: project, bypassEffects: isComparingOriginal)
             let built = try await CompositionEngine.shared.buildComposition(
                 for: project,
-                baseHeight: 540, // Optimized 540p Metal preview for buttery 60fps on iPhone 11 (Export stays full 720p-4K!)
+                baseHeight: 480, // Ultra-smooth 480p live preview on iPhone 11 (Export stays full 720p-4K!)
                 frameRate: project.frameRate,
                 bypassEffects: isComparingOriginal,
                 isPreview: true
             )
             let item = AVPlayerItem(asset: built.composition)
-            item.videoComposition = built.videoComposition
+            isUsingHardwarePassthrough = built.canUseHardwarePassthrough
+            if !built.canUseHardwarePassthrough {
+                item.videoComposition = built.videoComposition
+            }
             item.audioMix = built.audioMix
             player.replaceCurrentItem(with: item)
 
@@ -439,31 +448,44 @@ public final class AppState: ObservableObject {
         isPlaying = false
     }
 
-    /// Throttled frame-accurate playhead scrubbing using `AVPlayer.seek(to:toleranceBefore:toleranceAfter:)`.
-    public func scrub(to seconds: Double) {
+    /// Throttled fast playhead scrubbing: uses keyframe-assisted tolerance while dragging (ZERO freeze on iPhone 11!)
+    /// and exact frame accuracy when `exact == true` (on finger release).
+    public func scrub(to seconds: Double, exact: Bool = false) {
         let maxDur = max(0.0, activeProject?.duration ?? 0.0)
         let clamped = min(max(seconds, 0.0), maxDur)
         currentTime = clamped
 
         guard player.currentItem != nil else { return }
-        if isSeeking {
+        let now = CFAbsoluteTimeGetCurrent()
+        if !exact && (isSeeking || (now - lastSeekDispatchTime) < 0.055) {
             pendingSeekTime = clamped
+            pendingSeekExact = false
             return
         }
-        executeThrottledSeek(to: clamped)
+        if isSeeking {
+            pendingSeekTime = clamped
+            pendingSeekExact = exact
+            return
+        }
+        executeThrottledSeek(to: clamped, exact: exact)
     }
 
-    private func executeThrottledSeek(to seconds: Double) {
+    private func executeThrottledSeek(to seconds: Double, exact: Bool = false) {
         isSeeking = true
+        lastSeekDispatchTime = CFAbsoluteTimeGetCurrent()
         let target = CMTime(seconds: seconds, preferredTimescale: 600)
-        let tolerance = CMTime(value: 1, timescale: 60)
+        let tolerance = exact
+            ? CMTime(value: 1, timescale: 30)
+            : CMTime(seconds: 0.15, preferredTimescale: 600)
         player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isSeeking = false
                 if let pending = self.pendingSeekTime {
+                    let wasExact = self.pendingSeekExact
                     self.pendingSeekTime = nil
-                    self.executeThrottledSeek(to: pending)
+                    self.pendingSeekExact = false
+                    self.executeThrottledSeek(to: pending, exact: wasExact)
                 }
             }
         }

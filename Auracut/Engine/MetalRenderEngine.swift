@@ -177,6 +177,16 @@ public final class MetalRenderEngine: @unchecked Sendable {
     ) -> CIImage {
         var image = inputImage
 
+        // 0. Apply non-destructive Crop rectangle before effects & transform
+        if !clip.crop.isNone {
+            let ext = image.extent
+            let cropX = ext.origin.x + ext.width * CGFloat(clip.crop.left)
+            let cropY = ext.origin.y + ext.height * CGFloat(clip.crop.bottom)
+            let cropW = max(2, ext.width * CGFloat(1.0 - clip.crop.left - clip.crop.right))
+            let cropH = max(2, ext.height * CGFloat(1.0 - clip.crop.top - clip.crop.bottom))
+            image = image.cropped(to: CGRect(x: cropX, y: cropY, width: cropW, height: cropH))
+        }
+
         if !bypassEffects {
             // 1. Apply AI Person Segmentation Cutout mask if enabled
             if clip.aiBackgroundRemoval, let personMask {

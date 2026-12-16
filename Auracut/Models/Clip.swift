@@ -10,6 +10,23 @@ public enum ClipType: String, Codable, CaseIterable, Sendable {
     case adjustment
 }
 
+public struct ClipCropRect: Codable, Equatable, Hashable, Sendable {
+    public var left: Double    // 0.0 ... 0.45
+    public var right: Double   // 0.0 ... 0.45
+    public var top: Double     // 0.0 ... 0.45
+    public var bottom: Double  // 0.0 ... 0.45
+
+    public init(left: Double = 0, right: Double = 0, top: Double = 0, bottom: Double = 0) {
+        self.left = min(max(left, 0), 0.45)
+        self.right = min(max(right, 0), 0.45)
+        self.top = min(max(top, 0), 0.45)
+        self.bottom = min(max(bottom, 0), 0.45)
+    }
+
+    public static let none = ClipCropRect()
+    public var isNone: Bool { left < 0.001 && right < 0.001 && top < 0.001 && bottom < 0.001 }
+}
+
 public struct ClipTransform: Codable, Equatable, Hashable, Sendable {
     /// Normalized translation relative to canvas center (-1.0 ... 1.0)
     public var positionX: Double
@@ -123,8 +140,9 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var reversedMediaRelativePath: String?
     public var isFreezeFrame: Bool
 
-    // MARK: Transform, Blend & Keyframes
+    // MARK: Transform, Crop, Blend & Keyframes
     public var transform: ClipTransform
+    public var crop: ClipCropRect
     public var blendMode: BlendModeOption
     public var keyframes: [Keyframe]
 
@@ -176,6 +194,7 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         reversedMediaRelativePath: String? = nil,
         isFreezeFrame: Bool = false,
         transform: ClipTransform = .identity,
+        crop: ClipCropRect = .none,
         blendMode: BlendModeOption = .normal,
         keyframes: [Keyframe] = [],
         colorGrading: ColorGradingParameters = .neutral,
@@ -220,6 +239,7 @@ public struct Clip: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.reversedMediaRelativePath = reversedMediaRelativePath
         self.isFreezeFrame = isFreezeFrame
         self.transform = transform
+        self.crop = crop
         self.blendMode = blendMode
         self.keyframes = keyframes
         self.colorGrading = colorGrading
