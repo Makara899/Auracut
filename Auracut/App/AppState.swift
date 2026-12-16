@@ -1005,6 +1005,9 @@ public final class AppState: ObservableObject {
         do {
             let captionClips = try await AutoCaptionService.shared.generateCaptions(
                 for: mediaURL,
+                sourceStartTime: clip.sourceStartTime,
+                sourceTrimDuration: clip.sourceTrimDuration,
+                clipSpeed: clip.averageSpeed,
                 clipTimelineStart: clip.timelineStartTime,
                 locale: Locale(identifier: lang.rawValue)
             )
