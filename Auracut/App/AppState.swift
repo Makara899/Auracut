@@ -165,6 +165,84 @@ public final class AppState: ObservableObject {
         HapticManager.shared.selectionChanged()
     }
 
+    public func deselectClip() {
+        selectedClipID = nil
+        HapticManager.shared.selectionChanged()
+    }
+
+    /// Toggles mute on the primary video track (classic CapCut left-of-timeline Mute Audio button).
+    public func togglePrimaryTrackMute() {
+        mutateProject { proj in
+            let pIdx = proj.primaryTrackIndex
+            proj.tracks[pIdx].isMuted.toggle()
+        }
+        HapticManager.shared.snapTick()
+    }
+
+    public var isPrimaryTrackMuted: Bool {
+        guard let proj = activeProject, proj.tracks.indices.contains(proj.primaryTrackIndex) else { return false }
+        return proj.tracks[proj.primaryTrackIndex].isMuted
+    }
+
+    /// 1-Tap CapCut-style Auto-Enhance color grading for the selected clip.
+    public func autoEnhanceSelectedClipColor() {
+        mutateSelectedClip { clip in
+            clip.colorGrading = ColorGradingParameters(
+                brightness: 0.04,
+                contrast: 1.16,
+                saturation: 1.18,
+                exposure: 0.12,
+                sharpen: 0.28,
+                highlights: -0.10,
+                shadows: 0.16,
+                temperature: 0.06,
+                tint: 0.0,
+                vignette: 0.14,
+                grain: 0.0
+            )
+        }
+        showBanner("Auto-Enhanced clip colors!")
+        HapticManager.shared.notifySuccess()
+    }
+
+    /// Replaces the selected clip's underlying video/photo media while preserving its duration,
+    /// animations, keyframes, color grading, and beat-sync timing!
+    public func replaceSelectedClipMedia(with url: URL) async {
+        guard let project = activeProject, let oldClip = selectedClip else { return }
+        isBusy = true
+        busyMessage = "Replacing clip media..."
+        defer { isBusy = false }
+
+        do {
+            let relPath = try await persistence.importMedia(from: url, into: project.id)
+            let localURL = persistence.resolveMediaURL(relativePath: relPath, projectId: project.id)!
+            let ext = url.pathExtension.lowercased()
+            let isImage = ["jpg", "jpeg", "png", "heic", "webp"].contains(ext)
+            var newDuration = oldClip.sourceTrimDuration
+            if !isImage {
+                let asset = AVURLAsset(url: localURL)
+                if let cmDur = try? await asset.load(.duration) {
+                    newDuration = max(0.2, CMTimeGetSeconds(cmDur))
+                }
+            }
+
+            mutateSelectedClip { target in
+                target.type = isImage ? .image : .video
+                target.displayName = url.deletingPathExtension().lastPathComponent
+                target.mediaRelativePath = relPath
+                target.reversedMediaRelativePath = nil
+                target.isReversed = false
+                target.sourceDuration = newDuration
+                target.sourceStartTime = 0
+                target.sourceTrimDuration = isImage ? oldClip.sourceTrimDuration : min(oldClip.sourceTrimDuration, newDuration)
+            }
+            showBanner("Clip replaced (kept edits & timing)!")
+            HapticManager.shared.notifySuccess()
+        } catch {
+            showBanner("Replace failed: \(error.localizedDescription)")
+        }
+    }
+
     // MARK: - Mutation & Undo/Redo + Debounced Auto-Save
 
     public func mutateProject(

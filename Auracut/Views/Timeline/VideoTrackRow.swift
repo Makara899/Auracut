@@ -65,7 +65,7 @@ public struct VideoTrackRow: View {
                 }
             }
         }
-        .frame(height: track.kind == .primaryVideo ? 58 : 44, alignment: .leading)
+        .frame(height: track.kind == .primaryVideo ? 64 : 48, alignment: .leading)
     }
 
     private func trimClipLeft(clip: Clip, deltaSeconds: Double) {
@@ -140,13 +140,13 @@ private struct VideoClipTile: View {
                         Image(uiImage: frame)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: max(24, width / CGFloat(filmstrip.count)), height: 54)
+                            .frame(width: max(24, width / CGFloat(filmstrip.count)), height: 60)
                             .clipped()
                     }
                 }
             }
-            .frame(width: width, height: 54)
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(width: width, height: 60)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
             // Speed / Reverse / AI Cutout badges
             VStack(alignment: .leading) {
@@ -201,12 +201,12 @@ private struct VideoClipTile: View {
                                 }
                         )
                 }
-                .frame(width: width, height: 54)
+                .frame(width: width, height: 60)
             }
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(isSelected ? AuracutTheme.accentCyan : Color.white.opacity(0.14), lineWidth: isSelected ? 2.2 : 1)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(isSelected ? AuracutTheme.accentCyan : Color.white.opacity(0.16), lineWidth: isSelected ? 2.5 : 1)
         )
         .onTapGesture(perform: onSelect)
         .simultaneousGesture(
@@ -240,13 +240,13 @@ private struct VideoClipTile: View {
     }
 
     private func trimHandle(isLeft: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 4)
+        RoundedRectangle(cornerRadius: 5)
             .fill(AuracutTheme.accentCyan)
-            .frame(width: 12, height: 54)
+            .frame(width: 16, height: 60)
             .overlay(
                 Capsule()
                     .fill(.black)
-                    .frame(width: 2.5, height: 18)
+                    .frame(width: 3, height: 22)
             )
     }
 

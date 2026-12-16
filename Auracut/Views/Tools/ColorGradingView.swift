@@ -14,6 +14,18 @@ public struct ColorGradingView: View {
                 if let clip = appState.selectedClip {
                     ScrollView {
                         VStack(spacing: 14) {
+                            // 1-Tap Magic Auto-Enhance (CapCut Auto Adjust)
+                            Button {
+                                appState.autoEnhanceSelectedClipColor()
+                            } label: {
+                                Label("1-Tap Magic Auto-Enhance", systemImage: "wand.and.stars")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(.black)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 13)
+                                    .background(AuracutTheme.accentCyan, in: RoundedRectangle(cornerRadius: 12))
+                            }
+
                             gradingSlider("Brightness", value: clip.colorGrading.brightness, range: -1.0...1.0) { val in
                                 appState.mutateSelectedClip(recordUndo: false) { $0.colorGrading.brightness = val }
                             }

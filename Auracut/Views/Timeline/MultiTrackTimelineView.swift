@@ -12,7 +12,7 @@ public struct MultiTrackTimelineView: View {
     public let onAddVideo: () -> Void
     public let onAddAudio: () -> Void
 
-    private let leadingInset: CGFloat = 18
+    private let leadingInset: CGFloat = 56
 
     public init(onAddVideo: @escaping () -> Void = {}, onAddAudio: @escaping () -> Void = {}) {
         self.onAddVideo = onAddVideo
@@ -29,6 +29,10 @@ public struct MultiTrackTimelineView: View {
 
             ZStack(alignment: .topLeading) {
                 AuracutTheme.background
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        appState.deselectClip()
+                    }
 
                 ScrollView([.horizontal, .vertical], showsIndicators: false) {
                     ZStack(alignment: .topLeading) {
@@ -101,28 +105,46 @@ public struct MultiTrackTimelineView: View {
         switch track.kind {
         case .primaryVideo:
             ZStack(alignment: .leading) {
+                // Classic CapCut Mute Clip Audio button on the left of the Main Track
+                Button {
+                    appState.togglePrimaryTrackMute()
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: appState.isPrimaryTrackMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(appState.isPrimaryTrackMuted ? AuracutTheme.accentCoral : .white)
+                        Text(appState.isPrimaryTrackMuted ? "Muted" : "Mute")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(AuracutTheme.textSecondary)
+                    }
+                    .frame(width: 42, height: 54)
+                    .background(AuracutTheme.surface, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .offset(x: 6)
+
                 VideoTrackRow(track: track, projectId: projectId, pixelsPerSecond: pps, leadingInset: leadingInset)
 
                 // CapCut-style "+" button at the end of the main storyline
-                let endX = leadingInset + CGFloat(track.duration) * pps + (track.clips.isEmpty ? 0 : 10)
+                let endX = leadingInset + CGFloat(track.duration) * pps + (track.clips.isEmpty ? 0 : 12)
                 Button(action: onAddVideo) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Image(systemName: "plus")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 17, weight: .bold))
                         if track.clips.isEmpty {
                             Text("Add Video / Photo")
-                                .font(.caption.bold())
+                                .font(.subheadline.bold())
                         }
                     }
                     .foregroundStyle(.black)
-                    .padding(.horizontal, track.clips.isEmpty ? 14 : 10)
-                    .frame(height: 44)
-                    .background(AuracutTheme.accentCyan, in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, track.clips.isEmpty ? 16 : 12)
+                    .frame(height: 52)
+                    .background(AuracutTheme.accentCyan, in: RoundedRectangle(cornerRadius: 11))
                 }
                 .buttonStyle(.plain)
                 .offset(x: endX)
             }
-            .frame(width: contentWidth, height: 58, alignment: .leading)
+            .frame(width: contentWidth, height: 64, alignment: .leading)
 
         case .overlay:
             if !track.clips.isEmpty {
