@@ -3,6 +3,15 @@ import SwiftUI
 import AVFoundation
 import Combine
 
+/// Dedicated high-frequency playback clock isolated from `AppState`.
+/// Updating `currentTime` here ONLY redraws the tiny timecode label and moves the timeline `UIScrollView`,
+/// eliminating full-screen SwiftUI re-renders during playback and scrubbing (massive iPhone 11 speedup!).
+@MainActor
+public final class PlaybackClock: ObservableObject {
+    @Published public var currentTime: Double = 0.0
+    public init() {}
+}
+
 public enum EditorToolSheet: String, Identifiable {
     case speed
     case colorGrading
@@ -40,10 +49,16 @@ public final class AppState: ObservableObject {
     @Published public var quickExportSettings: ExportSettings = ExportSettings()
 
     // MARK: - Playback & Timeline State
-    @Published public var currentTime: Double = 0.0
+    public let clock = PlaybackClock()
+    public var currentTime: Double {
+        get { clock.currentTime }
+        set { clock.currentTime = newValue }
+    }
     @Published public var isPlaying: Bool = false
-    /// Points per second on the timeline (pinch-to-zoom range: 12 ... 240 pt/s).
+    /// Points per second on the timeline (pinch-to-zoom range: 16 ... 220 pt/s).
     @Published public var timelineZoom: CGFloat = 64.0
+    /// Incremented only on real project/selection/zoom edits so `NativeTimelineScrollContainer` skips redundant redraws.
+    @Published public private(set) var timelineRevision: Int = 0
     @Published public var isBusy: Bool = false
     @Published public var busyMessage: String = ""
     @Published public var statusBanner: String?
@@ -167,11 +182,13 @@ public final class AppState: ObservableObject {
     public func selectClip(_ clip: Clip, in track: Track) {
         selectedTrackID = track.id
         selectedClipID = clip.id
+        timelineRevision &+= 1
         HapticManager.shared.selectionChanged()
     }
 
     public func deselectClip() {
         selectedClipID = nil
+        timelineRevision &+= 1
         HapticManager.shared.selectionChanged()
     }
 
@@ -265,6 +282,7 @@ public final class AppState: ObservableObject {
         mutation(&project)
         project.updatedAt = Date()
         activeProject = project
+        timelineRevision &+= 1
         LiveRenderState.shared.update(project: project, bypassEffects: isComparingOriginal)
 
         scheduleAutoSave()

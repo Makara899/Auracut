@@ -344,14 +344,10 @@ public struct EditorMainView: View {
             }
 
             HStack {
-                HStack(spacing: 4) {
-                    Text(formatTimecode(appState.currentTime))
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white)
-                    Text("/ \(formatTimecode(appState.activeProject?.duration ?? 0))")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(AuracutTheme.textSecondary)
-                }
+                TimecodeReadoutView(
+                    clock: appState.clock,
+                    duration: appState.activeProject?.duration ?? 0
+                )
 
                 Spacer()
 
@@ -784,6 +780,30 @@ public struct EditorMainView: View {
             return tmp
         }
         return nil
+    }
+}
+
+private struct TimecodeReadoutView: View {
+    @ObservedObject var clock: PlaybackClock
+    let duration: Double
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(Self.format(clock.currentTime))
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white)
+            Text("/ \(Self.format(duration))")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(AuracutTheme.textSecondary)
+        }
+    }
+
+    private static func format(_ seconds: Double) -> String {
+        let clamped = max(0.0, seconds)
+        let mins = Int(clamped) / 60
+        let secs = Int(clamped) % 60
+        let frames = Int((clamped.truncatingRemainder(dividingBy: 1.0)) * 30.0)
+        return String(format: "%02d:%02d.%02d", mins, secs, frames)
     }
 }
 

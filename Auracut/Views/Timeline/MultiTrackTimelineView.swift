@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// Authentic 100% CapCut Multi-Track Timeline powered by native UIKit `UIScrollView`:
 /// - Silky 60fps/120fps native horizontal & vertical scrolling with momentum physics (ZERO SwiftUI gesture conflicts!)
@@ -30,12 +31,12 @@ public struct MultiTrackTimelineView: View {
             ZStack(alignment: .topLeading) {
                 AuracutTheme.background
 
-                // Native 2D UIScrollView with explicit contentWidth constraint + native UIPinchGestureRecognizer!
+                // Native 2D UIScrollView subscribed directly to PlaybackClock (ZERO SwiftUI redraws while scrolling or playing!)
                 NativeTimelineScrollContainer(
+                    clock: appState.clock,
+                    revision: appState.timelineRevision,
                     contentWidth: contentWidth,
                     contentHeight: contentHeight,
-                    currentTime: appState.currentTime,
-                    isPlaying: appState.isPlaying,
                     pixelsPerSecond: pps,
                     onBeginUserScroll: {
                         appState.pause()
@@ -295,10 +296,10 @@ public struct MultiTrackTimelineView: View {
 // MARK: - Native UIKit UIScrollView Host for Zero-Lag CapCut Left/Right Scrubbing
 
 private struct NativeTimelineScrollContainer<Content: View>: UIViewRepresentable {
+    let clock: PlaybackClock
+    let revision: Int
     let contentWidth: CGFloat
     let contentHeight: CGFloat
-    let currentTime: Double
-    let isPlaying: Bool
     let pixelsPerSecond: CGFloat
     let onBeginUserScroll: () -> Void
     let onScrubTime: (Double, Bool) -> Void
@@ -331,15 +332,25 @@ private struct NativeTimelineScrollContainer<Content: View>: UIViewRepresentable
         scrollView.addSubview(host.view)
         scrollView.contentSize = CGSize(width: contentWidth, height: contentHeight)
 
+        context.coordinator.scrollView = scrollView
         context.coordinator.hostingController = host
+        context.coordinator.lastRevision = revision
+        context.coordinator.lastPPS = pixelsPerSecond
+        context.coordinator.bindClock(clock)
         return scrollView
     }
 
     func updateUIView(_ scrollView: UIScrollView, context: Context) {
         context.coordinator.parent = self
-        if let host = context.coordinator.hostingController {
+        let targetSize = CGSize(width: contentWidth, height: contentHeight)
+        let needsContentRefresh = (context.coordinator.lastRevision != revision)
+            || abs(context.coordinator.lastPPS - pixelsPerSecond) > 0.5
+            || (scrollView.contentSize != targetSize)
+
+        if needsContentRefresh, let host = context.coordinator.hostingController {
+            context.coordinator.lastRevision = revision
+            context.coordinator.lastPPS = pixelsPerSecond
             host.rootView = content()
-            let targetSize = CGSize(width: contentWidth, height: contentHeight)
             if host.view.frame.size != targetSize {
                 host.view.frame = CGRect(origin: .zero, size: targetSize)
             }
@@ -347,29 +358,36 @@ private struct NativeTimelineScrollContainer<Content: View>: UIViewRepresentable
                 scrollView.contentSize = targetSize
             }
         }
-
-        // Sync UIScrollView offset to `currentTime` ONLY when the user isn't actively dragging/decelerating
-        if !context.coordinator.isUserDragging && !scrollView.isDragging && !scrollView.isDecelerating {
-            let maxOffsetX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
-            let desiredX = min(max(0, CGFloat(currentTime) * pixelsPerSecond), maxOffsetX)
-            if abs(scrollView.contentOffset.x - desiredX) > 1.5 {
-                context.coordinator.isProgrammaticScroll = true
-                scrollView.setContentOffset(CGPoint(x: desiredX, y: scrollView.contentOffset.y), animated: false)
-                context.coordinator.isProgrammaticScroll = false
-            }
-        }
     }
 
     @MainActor
     final class Coordinator: NSObject, UIScrollViewDelegate {
         var parent: NativeTimelineScrollContainer
+        weak var scrollView: UIScrollView?
         var hostingController: UIHostingController<Content>?
         var isUserDragging: Bool = false
         var isProgrammaticScroll: Bool = false
+        var lastRevision: Int = -1
+        var lastPPS: CGFloat = 0
         private var pinchBaseZoom: CGFloat = 64.0
+        private var clockCancellable: AnyCancellable?
 
         init(parent: NativeTimelineScrollContainer) {
             self.parent = parent
+        }
+
+        func bindClock(_ clock: PlaybackClock) {
+            clockCancellable = clock.$currentTime.sink { [weak self] time in
+                guard let self, let scrollView = self.scrollView else { return }
+                guard !self.isUserDragging && !scrollView.isDragging && !scrollView.isDecelerating else { return }
+                let maxOffsetX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
+                let desiredX = min(max(0, CGFloat(time) * self.parent.pixelsPerSecond), maxOffsetX)
+                if abs(scrollView.contentOffset.x - desiredX) > 1.0 {
+                    self.isProgrammaticScroll = true
+                    scrollView.setContentOffset(CGPoint(x: desiredX, y: scrollView.contentOffset.y), animated: false)
+                    self.isProgrammaticScroll = false
+                }
+            }
         }
 
         @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
