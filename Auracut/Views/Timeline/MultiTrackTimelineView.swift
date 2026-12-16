@@ -25,13 +25,15 @@ public struct MultiTrackTimelineView: View {
             let totalDuration = max(10.0, (project?.duration ?? 0.0) + 6.0)
             let pps = appState.timelineZoom
             let contentWidth = halfWidth * 2 + CGFloat(totalDuration) * pps
+            let contentHeight = max(geo.size.height, 260)
 
             ZStack(alignment: .topLeading) {
                 AuracutTheme.background
 
-                // Native 2D UIScrollView for silky horizontal + vertical CapCut timeline scrolling!
+                // Native 2D UIScrollView with explicit contentWidth constraint + native UIPinchGestureRecognizer!
                 NativeTimelineScrollContainer(
                     contentWidth: contentWidth,
+                    contentHeight: contentHeight,
                     currentTime: appState.currentTime,
                     isPlaying: appState.isPlaying,
                     pixelsPerSecond: pps,
@@ -40,6 +42,9 @@ public struct MultiTrackTimelineView: View {
                     },
                     onScrubTime: { newTime, exact in
                         appState.scrub(to: newTime, exact: exact)
+                    },
+                    onPinchZoom: { newZoom in
+                        appState.timelineZoom = newZoom
                     }
                 ) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -50,9 +55,9 @@ public struct MultiTrackTimelineView: View {
                                 trackRow(for: track, projectId: project.id, pps: pps, leadingInset: halfWidth, contentWidth: contentWidth)
                             }
                         }
+                        Spacer(minLength: 32)
                     }
-                    .frame(width: contentWidth, alignment: .topLeading)
-                    .padding(.bottom, 32)
+                    .frame(width: contentWidth, height: contentHeight, alignment: .topLeading)
                     .background(
                         AuracutTheme.background
                             .contentShape(Rectangle())
@@ -62,7 +67,6 @@ public struct MultiTrackTimelineView: View {
                     )
                     .environmentObject(appState)
                 }
-                .simultaneousGesture(pinchToZoomGesture)
 
                 // FIXED-CENTER CapCut white playhead needle!
                 PlayheadView(
@@ -292,11 +296,13 @@ public struct MultiTrackTimelineView: View {
 
 private struct NativeTimelineScrollContainer<Content: View>: UIViewRepresentable {
     let contentWidth: CGFloat
+    let contentHeight: CGFloat
     let currentTime: Double
     let isPlaying: Bool
     let pixelsPerSecond: CGFloat
     let onBeginUserScroll: () -> Void
     let onScrubTime: (Double, Bool) -> Void
+    let onPinchZoom: (CGFloat) -> Void
     @ViewBuilder let content: () -> Content
 
     func makeCoordinator() -> Coordinator {
@@ -310,20 +316,20 @@ private struct NativeTimelineScrollContainer<Content: View>: UIViewRepresentable
         scrollView.showsVerticalScrollIndicator = false
         scrollView.bounces = true
         scrollView.alwaysBounceHorizontal = true
+        scrollView.alwaysBounceVertical = false
+        scrollView.delaysContentTouches = false
+        scrollView.canCancelContentTouches = true
         scrollView.decelerationRate = .normal
         scrollView.delegate = context.coordinator
 
+        let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePinch(_:)))
+        scrollView.addGestureRecognizer(pinch)
+
         let host = UIHostingController(rootView: content())
         host.view.backgroundColor = .clear
-        host.view.translatesAutoresizingMaskIntoConstraints = false
+        host.view.frame = CGRect(x: 0, y: 0, width: contentWidth, height: contentHeight)
         scrollView.addSubview(host.view)
-
-        NSLayoutConstraint.activate([
-            host.view.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
-            host.view.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
-            host.view.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor)
-        ])
+        scrollView.contentSize = CGSize(width: contentWidth, height: contentHeight)
 
         context.coordinator.hostingController = host
         return scrollView
@@ -331,11 +337,21 @@ private struct NativeTimelineScrollContainer<Content: View>: UIViewRepresentable
 
     func updateUIView(_ scrollView: UIScrollView, context: Context) {
         context.coordinator.parent = self
-        context.coordinator.hostingController?.rootView = content()
+        if let host = context.coordinator.hostingController {
+            host.rootView = content()
+            let targetSize = CGSize(width: contentWidth, height: contentHeight)
+            if host.view.frame.size != targetSize {
+                host.view.frame = CGRect(origin: .zero, size: targetSize)
+            }
+            if scrollView.contentSize != targetSize {
+                scrollView.contentSize = targetSize
+            }
+        }
 
         // Sync UIScrollView offset to `currentTime` ONLY when the user isn't actively dragging/decelerating
         if !context.coordinator.isUserDragging && !scrollView.isDragging && !scrollView.isDecelerating {
-            let desiredX = max(0, CGFloat(currentTime) * pixelsPerSecond)
+            let maxOffsetX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
+            let desiredX = min(max(0, CGFloat(currentTime) * pixelsPerSecond), maxOffsetX)
             if abs(scrollView.contentOffset.x - desiredX) > 1.5 {
                 context.coordinator.isProgrammaticScroll = true
                 scrollView.setContentOffset(CGPoint(x: desiredX, y: scrollView.contentOffset.y), animated: false)
@@ -350,9 +366,22 @@ private struct NativeTimelineScrollContainer<Content: View>: UIViewRepresentable
         var hostingController: UIHostingController<Content>?
         var isUserDragging: Bool = false
         var isProgrammaticScroll: Bool = false
+        private var pinchBaseZoom: CGFloat = 64.0
 
         init(parent: NativeTimelineScrollContainer) {
             self.parent = parent
+        }
+
+        @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+            switch recognizer.state {
+            case .began:
+                pinchBaseZoom = parent.pixelsPerSecond
+            case .changed:
+                let next = min(max(pinchBaseZoom * recognizer.scale, 16.0), 220.0)
+                parent.onPinchZoom(next)
+            default:
+                break
+            }
         }
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {

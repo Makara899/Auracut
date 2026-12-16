@@ -209,21 +209,6 @@ private struct VideoClipTile: View {
                 .stroke(isSelected ? Color.white : Color.white.opacity(0.16), lineWidth: isSelected ? 2.5 : 1)
         )
         .onTapGesture(perform: onSelect)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 10)
-                .onChanged { value in
-                    guard isOverlayTrack else { return }
-                    if dragStartTime == nil { dragStartTime = clip.timelineStartTime }
-                    let deltaSec = Double(value.translation.width / max(10, pixelsPerSecond))
-                    onMoveOverlay(max(0.0, (dragStartTime ?? clip.timelineStartTime) + deltaSec))
-                }
-                .onEnded { _ in
-                    if isOverlayTrack {
-                        dragStartTime = nil
-                        HapticManager.shared.snapTick()
-                    }
-                }
-        )
         .task(id: "\(clip.activeMediaPath ?? "")_\(Int(width / 50))") {
             guard let url = ProjectPersistenceManager.shared.resolveMediaURL(relativePath: clip.activeMediaPath, projectId: projectId) else {
                 return
